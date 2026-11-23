@@ -14,3 +14,17 @@ obj/
 ## Instalador (installer/build-installer.ps1) — gerado, não versionado
 installer/publish/
 installer/output/
+
+## Claude Code — configuração local de cada pessoa (a do projeto, .claude/settings.json, é versionada)
+.claude/settings.local.json
+
+## Saída de ferramentas de análise (gerada)
+graphify-out/
+
+## Arquivos que ficam na pasta mas não entram no repositório (decisão de 23/11/2026)
+COMO_PUBLICAR_NO_GITHUB.md
+docs/COMO_PUBLICAR_NO_GITHUB.md
+docs/MELHORIAS_SUGERIDAS.md
+docs/CORRECOES_APLICADAS.md
+installer/Bundle.wxs
+src/FerramentasDBA.UI/Assets/LoginBackground.png

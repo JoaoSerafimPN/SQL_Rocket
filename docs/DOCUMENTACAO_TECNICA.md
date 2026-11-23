@@ -1,0 +1,325 @@
+# SQL Rocket — Documentação Técnica
+
+**Versão:** 1.0 (produção) · **Stack:** C# / .NET 8 / WinForms · **Última atualização:** setembro/2026
+
+Este documento é dirigido à equipe técnica (desenvolvedores que forem manter, revisar ou
+evoluir o código). Para o manual de uso do programa em si, ver `MANUAL_DO_USUARIO.docx`.
+
+---
+
+## 1. Visão geral
+
+SQL Rocket é uma ferramenta desktop (Windows) de apoio à manutenção de instâncias SQL
+Server: monitoramento, desempenho, índices, collation, segurança (logins/usuários/
+permissões), backup/restore, comparação de bancos e um conjunto de utilitários de
+manutenção (limpeza de arquivos, análise offline de deadlock/blocked process, análise de
+plano de execução, Profiler via Extended Events).
+
+O nome de exibição do aplicativo é "SQL Rocket"; o namespace/projetos internos
+permanecem `FerramentasDBA.Classes` / `FerramentasDBA.UI` (rename só de marca, não de
+identidade técnica — decisão deliberada para não arriscar quebrar referências sem um
+compilador disponível para validar, ver seção 10).
+
+## 2. Estrutura da solução
+
+```
+FerramentasDBA.sln
+src/
+├── FerramentasDBA.Classes/        (net8.0 — class library, SEM referência a WinForms)
+│   ├── Infraestrutura/
+│   │   ├── Conectar_SQL.cs        — conexão com o SQL Server
+│   │   └── ScriptLoader.cs        — carregamento de scripts .sql embutidos (ver §5)
+│   ├── Modulos/                   — um arquivo por área de negócio (ver §6)
+│   │   ├── Modulo_Admin.cs
+│   │   ├── Modulo_Comparador.cs
+│   │   ├── Modulo_Deadlock.cs
+│   │   ├── Modulo_Desempenho.cs
+│   │   ├── Modulo_Indices.cs
+│   │   ├── Modulo_Informacoes.cs
+│   │   ├── Modulo_Manutencao.cs
+│   │   ├── Modulo_PlanoExecucao.cs
+│   │   └── Modulo_Profiler.cs
+│   ├── Models/                    — DTOs de retorno (um por consulta/tela)
+│   └── Scripts/                   — .sql embutidos como EmbeddedResource (hoje vazio, ver §5)
+└── FerramentasDBA.UI/              (net8.0-windows — Windows Forms)
+    ├── Program.cs                 — entrypoint
+    ├── Assets/                    — ícone, logo e imagem de fundo embutidos (RecursosVisuais.cs)
+    ├── Controls/
+    │   ├── SidebarNav.cs             — menu lateral (accordion)
+    │   ├── GraficoFaixa.cs           — "strip chart" do Active Monitor
+    │   └── PlanoExecucaoDiagrama.cs  — diagrama do plano de execução
+    └── Forms/
+        ├── Login_SQL.cs / .Designer.cs   — tela de conexão
+        └── Menu_Raiz.cs / .Designer.cs   — janela principal (menu + todas as telas)
+```
+
+### Regra de isolamento (não violar)
+
+`FerramentasDBA.Classes` **não pode** referenciar `System.Windows.Forms` — o `.csproj`
+desse projeto nem habilita `UseWindowsForms`. Toda regra de negócio e T-SQL vive lá;
+`FerramentasDBA.UI` só faz apresentação e "cola" eventos de UI a chamadas nos módulos.
+Isso existe para a camada de negócio poder, no futuro, ser reaproveitada fora do WinForms
+(API, console, testes automatizados) sem arrastar dependência de UI.
+
+## 3. Compilação e publicação
+
+Não há um ambiente com `dotnet`/Visual Studio disponível para a equipe que mantém este
+documento gerar builds reais — todo o desenvolvimento recente foi validado por revisão
+manual de código e checagem de balanceamento de chaves/parênteses, **não por compilação
+real**. Antes de qualquer publicação em produção:
+
+```powershell
+dotnet build FerramentasDBA.sln -c Release
+dotnet publish src/FerramentasDBA.UI/FerramentasDBA.UI.csproj -c Release -r win-x64 --self-contained false
+```
+
+Recomendado: rodar um build completo e testar manualmente cada tela (ver checklist na
+seção 10) antes de distribuir qualquer versão, especialmente após mudanças nos módulos de
+`FerramentasDBA.Classes`.
+
+`<Version>1.0.0</Version>` foi definido em ambos os `.csproj` (define
+`AssemblyVersion`/`FileVersion`/`InformationalVersion` de uma vez) — é a mesma versão
+exibida na página "Sobre" do app. Ao publicar uma nova versão, atualizar os dois lugares
+juntos (os `.csproj` e o badge "vX.Y" em `Menu_Raiz.MostrarPaginaSobre`).
+
+## 4. Conexão com o SQL Server (`Conectar_SQL`)
+
+`Infraestrutura/Conectar_SQL.cs` centraliza a string de conexão e o ciclo de vida das
+conexões ADO.NET (`Microsoft.Data.SqlClient 5.2.2`) usadas por todos os módulos.
+
+- **Configuração**: `ConfigurarConexao(ConnectionSettings)` — valida servidor obrigatório
+  e usuário obrigatório sob autenticação SQL.
+- **Autenticação** (`TipoAutenticacao`): `SqlServerAuthentication` e
+  `WindowsAuthentication` (`IntegratedSecurity`) — as duas escolhíveis no combo
+  "AUTENTICAÇÃO" da tela de login (ver §8.3) — e
+  `AzureActiveDirectory` (implementado como usuário/senha + `SqlAuthenticationMethod.SqlPassword`;
+  há um `TODO` no código para revisitar AAD Interactive/Default/Service Principal).
+- **Azure SQL**: sem branch específico em `Conectar_SQL` — o suporte vem de
+  `InitialDatabase` ser configurável (necessário porque a maioria dos logins do Azure SQL
+  é "contained database user", sem acesso a `master`) e de `Encrypt=true`/
+  `TrustServerCertificate` no connection string.
+- **Timeout**: `ConnectTimeoutSegundos` (padrão 15s em `ConnectionSettings`) alimenta tanto
+  `SqlConnectionStringBuilder.ConnectTimeout` quanto `SqlCommand.CommandTimeout` em
+  `TestarConexaoAsync`.
+- **Sem retry automático** — falha de conexão é reportada de imediato, traduzida por
+  número de erro (`18456`/`18452` → usuário/senha inválidos; `53`/`-2`/`11001` → servidor
+  não encontrado; demais → mensagem genérica).
+- `AbrirConexaoAsync(ct)` é o método usado pelos módulos de negócio para obter uma
+  `SqlConnection` aberta (`await using`); `TestarConexaoAsync(ct)` é usado só pela tela de
+  login (roda `SELECT 1`).
+
+## 5. Scripts SQL embutidos (`ScriptLoader`) — presente, mas não utilizado hoje
+
+`Infraestrutura/ScriptLoader.cs` implementa o carregamento de arquivos `.sql` embutidos
+como `EmbeddedResource` (mesmo padrão dos Assets visuais em `FerramentasDBA.UI`, ver a
+documentação de branding): qualquer arquivo em `Scripts/**` é auto-embutido pelo
+`.csproj` (`<EmbeddedResource Include="Scripts\**\*.sql" />`, sem precisar editar o
+projeto a cada script novo), e `ScriptLoader.CarregarScriptAsync("Admin/BackupFull.sql")`
+carrega pelo nome lógico do recurso (`/`/`\` viram `.`, prefixo
+`FerramentasDBA.Classes.Scripts.`).
+
+**Estado atual**: nenhum módulo chama `ScriptLoader` — todo o T-SQL está embutido como
+string literal C# dentro das classes `Modulo_*`. A pasta `Scripts/` só tem `README.md`
+por subárea (convenção documentada, pronta para uso), sem nenhum `.sql` real. Se a equipe
+decidir migrar consultas grandes para arquivos `.sql` separados (mais fácil de revisar em
+diff, sintaxe destacada no editor), a infraestrutura já existe e não precisa de nenhuma
+mudança — só criar os arquivos e trocar a string inline pela chamada ao `ScriptLoader`.
+
+## 6. Módulos de negócio (`FerramentasDBA.Classes/Modulos`)
+
+Cada módulo cobre uma área do menu lateral e recebe `Conectar_SQL` no construtor (exceto
+`Modulo_Comparador`, que abre conexões próprias para origem/destino, e `Modulo_Deadlock`,
+100% offline). Resumo por módulo, com as permissões/dependências que merecem atenção:
+
+| Módulo | Cobre (menu) | Permissões/dependências especiais |
+|---|---|---|
+| `Modulo_Admin` | Collation, Segurança (Logs/Usuários), Backup (Full/Restore) | `xp_fixeddrives`, `xp_fileexist`, `xp_enumerrorlogs`, `xp_readerrorlog` (EXECUTE, não exigem sysadmin); leitura/gravação de papéis e permissões granulares de servidor/banco (`VIEW SERVER STATE`, `VIEW ANY DEFINITION`, `ALTER ANY LOGIN`, `ALTER TRACE`, `CONTROL SERVER` entre as documentadas) |
+| `Modulo_Comparador` | Comparador (Índices, Banco de dados) | Duas conexões simultâneas (origem/destino); `AplicarIndicesAsync`/`AplicarBancosAsync` rodam em transação única por lote |
+| `Modulo_Deadlock` | Manutenção > Headblock e DeadLock | 100% offline (`.xel` via `Microsoft.SqlServer.XEvent.XELite`, `.xml` via `System.Xml.Linq`); sem conexão a banco |
+| `Modulo_Desempenho` | Desempenho (Top N), Monitoramento (Active Monitor Local/Azure) | DMVs (`sys.dm_exec_*`, `sys.dm_db_resource_stats`); Active Monitor Azure usa consultas próprias, não reaproveita as do Local (histórico: `VIEW SERVER PERFORMANCE STATE` negado no ambiente Azure do usuário) |
+| `Modulo_Indices` | Índice (Fragmentação, nunca utilizados, sugeridos, mais utilizados) | DMVs `sys.dm_db_index_physical_stats`, `sys.dm_db_index_usage_stats`, `sys.dm_db_missing_index_*` |
+| `Modulo_Informacoes` | Informações (SQL, Servidor) | Campos de host (domínio, versão do Windows) via **WMI** (`System.Management`), não `xp_cmdshell`; degrada para "Não disponível" quando o host não é alcançável (ex.: Azure SQL não tem host de SO) |
+| `Modulo_Manutencao` | Manutenção > Limpeza de Arquivos | `DBCC SHRINKFILE`/`SHRINKDATABASE`; chave primária real lida de `sys.indexes`/`sys.index_columns` (nunca adivinhada por nome de coluna) |
+| `Modulo_PlanoExecucao` | Manutenção > Análise do plano de execução | Análise 100% offline (`.sqlplan` via `System.Xml.Linq`); só `CriarIndiceAsync` precisa de conexão real — atenção: o plano pode ter sido gerado em servidor diferente do conectado |
+| `Modulo_Profiler` | Manutenção > Profiler | Extended Events (`CREATE EVENT SESSION`, requer `ALTER ANY EVENT SESSION`); aba "Analisar arquivo" é offline via XELite |
+
+Nenhum módulo usa `xp_cmdshell`. Identificadores (tabela/coluna/índice/login) que não
+podem ser parametrizados em T-SQL passam por um helper `EscaparColchetes` (duplicado
+localmente em vários módulos — candidato a virar um utilitário compartilhado, ver §10)
+antes de entrar em `[...]`; valores literais (datas, IDs, texto de busca) usam sempre
+`SqlParameter`/`AddWithValue`.
+
+## 7. Camada de apresentação (`FerramentasDBA.UI`)
+
+### 7.1 Fluxo de login (`Login_SQL.cs`)
+
+`btnConectar_Click`: valida servidor/usuário preenchidos → monta `ConnectionSettings`
+(autenticação SQL fixa; `InitialDatabase` nulo se em branco; ambiente Azure detectado
+automaticamente se o servidor contém `.database.windows.net`, hoje só metadado;
+`TrustServerCertificate = true` por padrão) → `ConfigurarConexao` + `TestarConexaoAsync`.
+Qualquer exceção é mostrada via `MessageBox` com a mensagem já traduzida por
+`Conectar_SQL`. Em caso de sucesso, abre `Menu_Raiz` passando o `Conectar_SQL` já
+configurado (a tela principal nunca recebe usuário/senha crus) e fecha `Login_SQL` quando
+`Menu_Raiz` fechar.
+
+### 7.2 Janela principal (`Menu_Raiz.cs`, ~9.700 linhas)
+
+Não usa MDI apesar de comentários/README antigos mencionarem isso — o padrão real é um
+menu lateral (`SidebarNav`) + um único painel de conteúdo (`pnlCorpoConteudo`), trocado a
+cada navegação por `DefinirConteudo(Control)`. Cada página é construída por um método
+`MostrarPagina*`/`MostrarBoasVindas`, chamado pelo `switch` de `NavegarPara(string chave)`.
+
+`DefinirConteudo` também centraliza a limpeza ao trocar de página: para qualquer
+`System.Windows.Forms.Timer` da página anterior (Active Monitor, captura ao vivo do
+Profiler) e dispara (fire-and-forget) qualquer limpeza assíncrona pendente no servidor
+(ex.: encerrar uma sessão de Extended Events órfã do Profiler) — importante lembrar disso
+ao criar uma página nova que abra um Timer ou uma sessão de longa duração no servidor.
+
+**Árvore do menu lateral** (grupo → chave de navegação):
+
+- *(avulso)* Início → `inicio.bem_vindo`
+- Informações: SQL (`info.sql`), Servidor (`info.servidor`)
+- Índice: Fragmentação (`indice.fragmentacao`), Índices nunca Utilizados
+  (`indice.nunca_utilizados`), Índices sugeridos (`indice.sugeridos`), Índices mais
+  utilizados (`indice.mais_utilizados`)
+- Desempenho: Top 25 consultas (`desempenho.top25`)
+- Monitoramento: Active Monitor SQL Local (`monitoramento.active_local`), Active Monitor
+  SQL Azure (`monitoramento.active_azure`)
+- Collation: Collation database (`collation.database`)
+- Segurança: Logs (`seguranca.logs`), Usuários (`seguranca.usuarios`)
+- Backup: Full (`backup.full`), Restore (`backup.restore`)
+- Comparador: Índices (`comparador.indices`), Banco de dados (`comparador.banco`)
+- Manutenção: Limpeza de Arquivos (`manutencao.limpeza_arquivos`), Headblock e DeadLock
+  (`manutencao.headblock_deadlock`), Análise do plano de execução
+  (`manutencao.plano_execucao`), Profiler (`manutencao.profiler`)
+- Sobre: Informações do programa (`sobre.info`)
+- *(avulso)* Sair → `sobre.sair` (chama `Application.Exit()` direto, não passa por `NavegarPara`)
+
+### 7.3 Controles reutilizáveis
+
+- **`SidebarNav`** — menu lateral em accordion; `AdicionarGrupo`/`AdicionarItemSimples`;
+  evento `ItemSelecionado`. Sem referência a classes de negócio.
+- **`GraficoFaixa`** — "strip chart" (fundo preto/linha verde, estilo Activity Monitor do
+  SSMS); só desenha uma janela deslizante de amostras (`AdicionarAmostra`), quem chama
+  decide o que plotar.
+- **`PlanoExecucaoDiagrama`** — árvore de operadores do plano de execução, layout próprio
+  (aproximação do layout do SSMS, não idêntico) e ícones desenhados à mão (deliberadamente
+  genéricos, para não reproduzir os ícones proprietários do SSMS); tooltip customizado com
+  detalhes estilo SSMS (custo de E/S, CPU, linhas estimadas etc.).
+
+## 8. Segurança — pontos de atenção para a equipe
+
+- **Credenciais padrão na tela de login (resolvido)**: `Login_SQL.Designer.cs` chegou a
+  pré-preencher `txtUsuario`/`txtSenha` com um usuário e senha reais de um ambiente de
+  testes. Removido antes de publicar o repositório no GitHub como público — os dois campos
+  agora começam em branco (com um `PlaceholderText` de exemplo no usuário), o usuário
+  digita as credenciais na hora de conectar. O campo `txtServidor` continua com o valor
+  padrão `"localhost"` (não é segredo, só conveniência para quem testa num SQL Server
+  local). **Se algum ambiente precisar de um atalho parecido de novo, não voltar a colocar
+  usuário/senha reais como valor padrão no código-fonte** — usar variável de ambiente,
+  arquivo de configuração fora do controle de versão, ou um "Gerenciador de Conexões
+  salvas" (fora do escopo desta versão) em vez disso.
+- **`TrustServerCertificate = true` por padrão** (`ConnectionSettings.ConfiarCertificadoServidor`)
+  — adequado para instâncias locais/dev com certificado autoassinado; comentário no
+  próprio código já sinaliza reavaliar (idealmente `false`) em ambientes com certificado
+  corporativo válido.
+- **Prevenção de SQL injection**: valores literais sempre parametrizados
+  (`SqlParameter`/`AddWithValue`); identificadores (nome de tabela/coluna/índice/login),
+  que T-SQL não permite parametrizar, passam por escape de colchetes (`]` → `]]`) antes de
+  entrar em `[...]` — na maioria dos casos o nome vem de uma consulta prévia aos metadados
+  do próprio SQL Server (`sys.tables`, `sys.columns` etc.), não de texto livre digitado
+  pelo usuário, mas o escape é a camada de defesa mesmo assim.
+- **Nenhum uso de `xp_cmdshell`** em nenhum módulo — informações de host (domínio, versão
+  do Windows) vêm de WMI, não de shell no servidor.
+- **Confirmação de operações destrutivas**: todo Backup/Restore, exclusão de índice/linha,
+  alteração de collation, shrink de log/banco, criação de login e alteração de
+  papel/permissão passa por um `MessageBox` Sim/Não antes de executar — várias com o botão
+  padrão em "Não" para reduzir cliques acidentais.
+- **Aviso de instância remota no Backup/Restore**: ao detectar que a instância conectada
+  está em outra máquina, os 4 seletores de arquivo (Backup Full, Restore × 3 campos) não
+  abrem mais o diálogo nativo do Windows (que mostraria discos da máquina cliente, não do
+  servidor) — mostram um aviso com a lista real de discos do servidor (via
+  `xp_fixeddrives`, quando disponível) e pedem o caminho digitado manualmente.
+
+## 8.1 Revisão de código pós-v1.0
+
+Uma revisão completa do código depois da entrada em produção levantou 39 pontos de melhoria
+(`docs/MELHORIAS_SUGERIDAS.md`). Os **19 itens CRÍTICO e ALTO já foram corrigidos** — o que
+mudou em cada um, e o roteiro de teste correspondente, está em
+`docs/CORRECOES_APLICADAS.md`. Os itens MÉDIO e BAIXO continuam em aberto e estão
+priorizados no final daquele relatório.
+
+Mudanças dessa rodada que valem conhecer antes de mexer no código:
+
+- **`Infraestrutura/IdentificadorSql`** (novo) centraliza escape e qualificação de
+  identificadores. Use `IdentificadorSql.Qualificar(nome)` ao montar qualquer comando com
+  nome de tabela — as listagens agora devolvem `schema.tabela`, e montar `[nome]` na mão
+  volta a resolver no schema padrão (foi assim que a exclusão em lote conseguia apagar da
+  tabela errada).
+- **Toda a camada `FerramentasDBA.Classes` deve usar `ConfigureAwait(false)`** nos `await` de
+  E/S. A falta disso em `Conectar_SQL` travava o aplicativo ao fechar.
+- **`Conectar_SQL.NomeAplicacao`** define o `Application Name` da connection string; o
+  Profiler depende dessa constante para reconhecer as próprias conexões.
+- **`ConfiarCertificadoServidor` agora é `false` por padrão** — quem criar uma conexão nova
+  (ex.: o destino do Comparador) precisa decidir conscientemente o valor.
+
+## 8.2 Build automático e testes
+
+- **`.github/workflows/build.yml`** compila a solução e roda os testes a cada push e a cada
+  pull request, num runner **Windows** (obrigatório: `FerramentasDBA.UI` é `net8.0-windows`
+  com WinForms, que não compila em Linux). Um check vermelho significa que o código não
+  compila — é o mesmo erro que apareceria ao abrir a solução no Visual Studio. Não há
+  `-warnaserror` de propósito: o projeto tem avisos antigos, e um check permanentemente
+  vermelho deixaria de ser lido.
+- **`tests/FerramentasDBA.Classes.Tests`** (xUnit, `net8.0`) cobre a lógica pura e offline:
+  `IdentificadorSql`, o leitor de `.sqlplan` (incluindo a guarda de profundidade), o leitor
+  de deadlock, o filtro e a DDL do Profiler, a regra de compressão de backup e os tipos de
+  chave aceitos na limpeza. Nada que precise de SQL Server entra ali — o que precisa de
+  servidor continua sendo verificado à mão (ver `docs/CORRECOES_APLICADAS.md`).
+- Rodar localmente: `dotnet test`.
+
+## 8.3 Conexões salvas e autenticação
+
+- **`Infraestrutura/ConexoesSalvas`** guarda as conexões da tela de login em
+  `%APPDATA%\SQL Rocket\conexoes.json` (por usuário do Windows, nunca ao lado do `.exe`).
+  A senha é cifrada com **DPAPI** (`ProtectedData`, escopo `CurrentUser`) e só é gravada
+  quando o usuário marca a opção — o arquivo é ilegível por outra conta ou em outra máquina,
+  e nesse caso a tela simplesmente pede a senha em vez de falhar. Isso substitui, de forma
+  segura, o usuário/senha que ficava fixo no código até a v1.0.
+- **Autenticação do Windows** passou a ser exposta na tela (o modelo já suportava). Com ela
+  escolhida, usuário e senha são desabilitados e `ConnectionSettings.UsuarioLogin`/`Senha`
+  vão nulos — a identidade vem da sessão do Windows (`IntegratedSecurity`).
+- O pacote `System.Security.Cryptography.ProtectedData` foi adicionado a
+  `FerramentasDBA.Classes` por causa do DPAPI (no .NET moderno ele não faz parte da BCL).
+
+## 9. Limitações conhecidas
+
+- `Menu_Raiz.cs` é um único arquivo de ~9.700 linhas cobrindo todas as telas — funcional,
+  mas dificulta revisão/merge em equipe; um refactor futuro para dividir por área
+  (partial classes ou telas próprias) reduziria conflito de merge.
+- `EscaparColchetes`/`EscaparAspaSimples` estão duplicados em vários módulos em vez de
+  centralizados em um utilitário compartilhado.
+- `ScriptLoader` existe e está pronto, mas não é usado — todo T-SQL está inline (ver §5).
+- Sem suíte de testes automatizados no repositório.
+- `AzureActiveDirectory` em `TipoAutenticacao` está definido mas não exposto na UI (a tela
+  de login usa autenticação SQL fixa) e o `TODO` no código nota que os modos AAD
+  Interactive/Default/Service Principal ainda não foram implementados de verdade.
+- `AlterarCollationColunasAsync` executa cada `ALTER COLUMN` em transação própria (não uma
+  transação única cobrindo o lote inteiro) — uma falha no meio do lote deixa as alterações
+  anteriores já aplicadas.
+- Nenhuma mudança recente foi validada por compilação real (sem `dotnet`/Visual Studio no
+  ambiente onde o código tem sido editado) — só revisão manual e checagem de
+  balanceamento de chaves/parênteses. **Sempre compilar e testar manualmente no Visual
+  Studio antes de publicar uma nova versão.**
+
+## 10. Checklist recomendado antes de publicar uma nova versão
+
+1. `dotnet build` (ou build no Visual Studio) sem erros/warnings novos.
+2. Testar login local (SQL Auth) e, se aplicável, contra uma instância Azure SQL.
+3. Passar por cada item do menu lateral pelo menos uma vez (ver árvore na seção 7.2).
+4. Testar especificamente qualquer fluxo destrutivo alterado (backup/restore, exclusão,
+   shrink, alteração de permissão/collation) contra um banco de teste, nunca produção.
+5. Conferir se `<Version>` nos dois `.csproj` e o badge "vX.Y" na página Sobre
+   (`Menu_Raiz.MostrarPaginaSobre`) foram atualizados juntos.
+6. Atualizar este documento e o manual do usuário quando uma tela/fluxo mudar de
+   comportamento visível.

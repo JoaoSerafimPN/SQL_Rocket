@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Instalador MSI do SQL Rocket, gerado com o WiX Toolset (v4 ou mais recente).
+
+  NÃO edite "na mão" a versão nem o UpgradeCode sem entender o motivo:
+
+  - UpgradeCode: é a identidade "permanente" do produto para o Windows
+    Installer — precisa ser SEMPRE O MESMO GUID em toda versão publicada.
+    É o que permite o MSI de uma versão nova desinstalar automaticamente a
+    versão antiga (ver <MajorUpgrade> abaixo). Se você trocar esse GUID,
+    o Windows vai tratar a próxima versão como um produto diferente e vai
+    instalar os dois lado a lado em vez de atualizar.
+
+  - Version (no <Package>): o Windows Installer só enxerga os 3 primeiros
+    números (major.minor.build) — troque isso a cada release para o
+    <MajorUpgrade> disparar a atualização automática.
+
+  Este arquivo é compilado pelo script installer\build-installer.ps1, que
+  passa duas variáveis de pré-processador por fora:
+    - PublishDir: pasta com a publicação (dotnet publish) do FerramentasDBA.UI
+    - IconFile:   caminho do ícone (.ico) usado no atalho e no Painel de Controle
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package
+    Name="SQL Rocket"
+    Manufacturer="SQL Rocket"
+    Version="1.0.0"
+    UpgradeCode="F8CE8983-C4CC-44B2-B692-33D58E765A4E"
+    Scope="perMachine"
+    Compressed="yes">
+
+    <SummaryInformation
+      Description="Instalador do SQL Rocket — ferramenta de manutenção de instâncias SQL Server"
+      Manufacturer="SQL Rocket" />
+
+    <!--
+      Faz o instalador de uma versão nova remover automaticamente a versão
+      antiga antes de instalar (em vez de instalar as duas lado a lado).
+      Bloqueia também a instalação de uma versão MAIS ANTIGA por cima de uma
+      mais nova (erro amigável em vez de corromper a instalação existente).
+    -->
+    <MajorUpgrade
+      DowngradeErrorMessage="Uma versão mais nova do SQL Rocket já está instalada. Desinstale-a pelo Painel de Controle antes de instalar esta versão." />
+
+    <!-- Empacota tudo num único .msi (sem .cab separado do lado). -->
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Ícone mostrado em "Aplicativos instalados" / "Programas e Recursos". -->
+    <Icon Id="SQLRocket.ico" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="SQLRocket.ico" />
+
+    <!-- Pasta de instalação: %ProgramFiles%\SQL Rocket -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="SQL Rocket" />
+    </StandardDirectory>
+
+    <!-- Atalho no Menu Iniciar. -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="SQL Rocket">
+        <Component Id="ApplicationShortcut" Guid="*">
+          <Shortcut
+            Id="ApplicationStartMenuShortcut"
+            Name="SQL Rocket"
+            Description="Ferramenta de manutenção de instâncias SQL Server"
+            Target="[INSTALLFOLDER]FerramentasDBA.UI.exe"
+            WorkingDirectory="INSTALLFOLDER"
+            Icon="SQLRocket.ico" />
+          <!-- Remove a pasta do Menu Iniciar ao desinstalar. -->
+          <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
+          <!--
+            Todo Component precisa de uma "keypath" (algo que o Windows
+            Installer usa para saber se o componente está presente/íntegro).
+            Um atalho sozinho não serve como keypath — por isso este valor
+            de registro, que só existe para marcar "este componente foi
+            instalado" (não é lido pelo aplicativo).
+          -->
+          <RegistryValue
+            Root="HKCU"
+            Key="Software\SQL Rocket"
+            Name="Instalado"
+            Type="integer"
+            Value="1"
+            KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="ProductFeature" Title="SQL Rocket" Level="1">
+      <ComponentGroupRef Id="ArquivosPublicados" />
+      <ComponentRef Id="ApplicationShortcut" />
+    </Feature>
+
+  </Package>
+
+  <!--
+    Harvesting automático: todo arquivo dentro da pasta publicada
+    (PublishDir) vira um Component/File dentro de INSTALLFOLDER, sem
+    precisar listar cada .dll manualmente (recurso do WiX v4+, dispensa o
+    antigo heat.exe do WiX v3).
+  -->
+  <Fragment>
+    <ComponentGroup Id="ArquivosPublicados" Directory="INSTALLFOLDER">
+      <Files Include="$(var.PublishDir)\**" />
+    </ComponentGroup>
+  </Fragment>
+
+</Wix>

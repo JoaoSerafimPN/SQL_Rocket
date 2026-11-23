@@ -1,0 +1,8 @@
+# Normaliza fim de linha: o repositório guarda LF, e o Git no Windows entrega CRLF.
+* text=auto
+
+# Binários: nunca converter.
+*.png binary
+*.ico binary
+*.pdf binary
+*.docx binary
