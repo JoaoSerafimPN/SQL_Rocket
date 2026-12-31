@@ -8080,7 +8080,7 @@ public partial class Menu_Raiz : Form
                 $"e vai tentar alterar a collation de TODAS as colunas de texto do banco para \"{novaCollation}\" " +
                 "(removendo e recriando automaticamente os índices que dependerem de alguma delas).\n\n" +
                 "Cada tabela fica bloqueada durante toda a operação da coluna. Se algum índice da coluna não puder ser " +
-                "refeito, a coluna é recusada e nada muda nela.\n\n" +
+                "refeito, a coluna é recusada e nada muda nela. Colunas com máscara de dados (MASKED) ou SPARSE também são recusadas.\n\n" +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado da operação e a lista de colunas que não puderam ser alteradas.\n\n" +
                 "Deseja continuar?",
                 "Confirmar alteração de collation"))
@@ -8187,7 +8187,8 @@ public partial class Menu_Raiz : Form
                 $"Esta operação altera só a coluna [{esquema}].[{tabela}].[{coluna}] do banco \"{banco}\" para a collation \"{novaCollation}\" " +
                 "(removendo e recriando automaticamente o(s) índice(s) que dependerem dela, se houver) — as demais " +
                 "colunas do banco NÃO são afetadas. Só a tabela dessa coluna fica bloqueada, durante toda a operação. " +
-                "Se algum índice não puder ser refeito, a coluna é recusada e nada muda.\n\n" +
+                "Se algum índice não puder ser refeito, a coluna é recusada e nada muda. Coluna com máscara de dados (MASKED) " +
+                "ou SPARSE também é recusada.\n\n" +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado.\n\n" +
                 "Deseja continuar?",
                 "Confirmar alteração de collation")

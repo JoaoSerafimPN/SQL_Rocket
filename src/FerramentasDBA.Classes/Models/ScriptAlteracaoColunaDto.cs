@@ -15,4 +15,7 @@ public sealed class ScriptAlteracaoColunaDto
     public string Tabela { get; set; } = string.Empty;
     public string Coluna { get; set; } = string.Empty;
     public string ScriptAlteracao { get; set; } = string.Empty;
+
+    /// <summary>Por que a coluna não pode ser alterada sem perder alguma coisa. Nulo: pode.</summary>
+    public string? MotivoRecusa { get; set; }
 }

@@ -954,6 +954,9 @@ public class Modulo_Admin
         await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
         MudarBancoSeInformado(conexao, nomeBanco);
 
+        // Antes da consulta abaixo: a conexão só aceita um leitor por vez.
+        var comMascara = await LerColunasComMascaraAsync(conexao, ct);
+
         await using SqlCommand comando = conexao.CreateCommand();
         comando.CommandText =
             "SELECT " +
@@ -970,7 +973,8 @@ public class Modulo_Admin
             "        ELSE '' " +
             "    END + " +
             $"    ' COLLATE {novaCollation} ' + " +
-            "    CASE WHEN c.is_nullable = 1 THEN 'NULL' ELSE 'NOT NULL' END + ';' AS ScriptAlteracao " +
+            "    CASE WHEN c.is_nullable = 1 THEN 'NULL' ELSE 'NOT NULL' END + ';' AS ScriptAlteracao, " +
+            "    c.object_id AS ObjetoId, c.column_id AS ColunaId, c.is_sparse AS Sparse " +
             "FROM sys.tables t " +
             "INNER JOIN sys.schemas s ON t.schema_id = s.schema_id " +
             "INNER JOIN sys.columns c ON t.object_id = c.object_id " +
@@ -1004,8 +1008,13 @@ public class Modulo_Admin
 
         while (await leitor.ReadAsync(ct))
         {
+            var motivos = ScriptColuna.MotivosDeProtecao(
+                comMascara.Contains((leitor.GetInt32(leitor.GetOrdinal("ObjetoId")), leitor.GetInt32(leitor.GetOrdinal("ColunaId")))),
+                leitor.GetBoolean(leitor.GetOrdinal("Sparse")));
+
             linhas.Add(new ScriptAlteracaoColunaDto
             {
+                MotivoRecusa = motivos.Count == 0 ? null : string.Join(" e ", motivos),
                 Esquema = leitor.GetString(idxEsquema),
                 Tabela = leitor.GetString(idxTabela),
                 Coluna = leitor.GetString(idxColuna),
@@ -1014,6 +1023,34 @@ public class Modulo_Admin
         }
 
         return linhas;
+    }
+
+    /// <summary>
+    /// Colunas com máscara de dados, por (object_id, column_id). Servidor anterior ao
+    /// SQL Server 2016 não tem sys.masked_columns, nem máscara: a view só é consultada
+    /// se existir.
+    /// </summary>
+    internal static async Task<HashSet<(int ObjetoId, int ColunaId)>> LerColunasComMascaraAsync(
+        SqlConnection conexao, CancellationToken ct)
+    {
+        var colunas = new HashSet<(int, int)>();
+
+        await using var existe = conexao.CreateCommand();
+        existe.CommandText = "SELECT OBJECT_ID(N'sys.masked_columns');";
+        if (await existe.ExecuteScalarAsync(ct) is null or DBNull)
+        {
+            return colunas;
+        }
+
+        await using var comando = conexao.CreateCommand();
+        comando.CommandText = "SELECT object_id, column_id FROM sys.masked_columns WHERE is_masked = 1;";
+        await using var leitor = await comando.ExecuteReaderAsync(ct);
+        while (await leitor.ReadAsync(ct))
+        {
+            colunas.Add((leitor.GetInt32(0), leitor.GetInt32(1)));
+        }
+
+        return colunas;
     }
 
     /// <summary>
@@ -1076,7 +1113,8 @@ public class Modulo_Admin
     /// restrição única — ver <see cref="ObterIndicesQueReferenciamColunaAsync"/>),
     /// o SQL Server recusa o ALTER COLUMN enquanto o índice existir; pedido
     /// do usuário: "para as colunas se for preciso pode recriar o índice".
-    /// Por coluna:
+    /// Coluna com máscara de dados ou SPARSE é recusada, sem nada ser alterado
+    /// (<see cref="ScriptColuna.MotivosDeProtecao"/>). Por coluna:
     /// 1) lê e confere TODOS os índices dependentes
     ///    (<see cref="Modulo_Indices.PrepararRecriacaoAsync"/>) — se algum não
     ///    puder ser recriado igual, a coluna é marcada como falha sem nada ser alterado;
@@ -1122,6 +1160,12 @@ public class Modulo_Admin
 
             try
             {
+                // Antes de qualquer leitura de índice: a coluna recusada não muda.
+                if (item.MotivoRecusa is not null)
+                {
+                    throw new InvalidOperationException($"A coluna {item.MotivoRecusa}.");
+                }
+
                 // item.Esquema junto: sem ele a busca casava por NOME de tabela
                 // em qualquer schema e mexia nos índices da tabela homônima.
                 var indicesDependentes = await ObterIndicesQueReferenciamColunaAsync(nomeBanco, item.Tabela, item.Coluna, ct, item.Esquema);
