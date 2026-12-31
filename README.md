@@ -6,14 +6,17 @@ só lugar tarefas de monitoramento, desempenho, índices, collation, segurança
 manutenção (limpeza de arquivos, análise offline de deadlock/blocked process, análise de
 plano de execução, Profiler via Extended Events).
 
-**Versão 1.0**  — Todas as funcionalidades abaixo já estão implementadas de ponta a ponta.
+**Versão 1.1.0**  — Todas as funcionalidades abaixo já estão implementadas de ponta a ponta.
 
 ## Documentação
-- [`docs/Manual_do_Usuario_SQL_Rocket.pdf`]— para quem for usar o programa: como conectar e
+- [docs/Manual_do_Usuario_SQL_Rocket.pdf](docs/Manual_do_Usuario_SQL_Rocket.pdf) — para quem for usar o programa: como conectar e
   como usar cada tela, em linguagem simples.
 
 ## Funcionalidades
 
+- **Ambiente da conexão** — cada conexão diz se o servidor é de Desenvolvimento, Homologação
+  ou Produção. Em Produção, a tela mostra uma faixa vermelha e as operações mais arriscadas
+  pedem que se digite o nome do banco.
 - **Consulta SQL** — editor de T-SQL com várias abas, painel de objetos do banco, plano de
   execução, exportação para CSV e análise de boas práticas antes de executar (UPDATE/DELETE
   sem WHERE, SELECT *, NOLOCK, filtros que não usam índice e outros).
@@ -72,4 +75,8 @@ O projeto `FerramentasDBA.UI` é o executável (`OutputType=WinExe`); `Ferrament
 
 ## Instaladores
 
-Pode ser utilizado os instalador [`installer/SQLRocket-Setup.msi`] caso não tenha o visual studio
+Para usar o programa sem compilar, baixe o instalador na página de versões:
+<https://github.com/JoaoSerafimPN/SQL_Rocket/releases>
+
+Instala por cima da 1.0, sem perder as conexões salvas. Os passos para gerar o instalador
+estão em [installer/README.md](installer/README.md).

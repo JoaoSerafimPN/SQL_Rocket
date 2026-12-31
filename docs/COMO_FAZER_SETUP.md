@@ -92,6 +92,9 @@ Na tela de login você escolhe:
   Server) ou **Windows Authentication** (usa o usuário do Windows logado na máquina —
   nesse modo os campos de usuário/senha ficam desabilitados).
 - **Banco de dados inicial** — opcional; se vazio, conecta no banco padrão do login.
+- **Ambiente** — obrigatório: Desenvolvimento, Homologação ou Produção. Em Produção, a
+  tela mostra uma faixa vermelha e as operações mais arriscadas pedem o nome do banco.
+  Sem escolher o ambiente, o programa não conecta.
 - **Confiar no certificado do servidor** — marque se o SQL Server não tiver um
   certificado TLS válido configurado (comum em ambientes internos/dev); deixe
   desmarcado em produção quando o certificado for confiável, por segurança.
@@ -115,8 +118,9 @@ uma tela, normalmente é falta de uma dessas permissões no login usado.
 Em vez de compilar e rodar o `.exe` manualmente toda vez, é possível gerar um
 instalador `.msi` do SQL Rocket (instala em `Arquivos de Programas`, cria atalho no
 Menu Iniciar, aparece em "Programas e Recursos" com opção de desinstalar/atualizar, e
-não exige o .NET instalado na máquina de destino). Ver
-[`installer/README.md`](../installer/README.md) para os passos.
+não exige o .NET instalado na máquina de destino). O instalador pronto fica na página
+de versões do GitHub: <https://github.com/JoaoSerafimPN/SQL_Rocket/releases>. Para gerar
+o instalador você mesmo, veja [`installer/README.md`](../installer/README.md).
 
 ## 6. Problemas comuns
 

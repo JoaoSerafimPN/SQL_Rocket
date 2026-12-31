@@ -2,9 +2,10 @@
 
 Gera o instalador do SQL Rocket em dois formatos (o script gera os dois de uma vez):
 
-- **`SQLRocket-Setup.msi`** — o instalador "de verdade" (Windows Installer), compilado
-  com o [WiX Toolset](https://wixtoolset.org/) a partir de `Product.wxs`.
-- **`SQLRocket-Setup.exe`** — o mesmo `.msi` acima, empacotado num único `.exe`
+- **`SQLRocket-Setup-1.1.0.msi`** — o instalador "de verdade" (Windows Installer), compilado
+  com o [WiX Toolset](https://wixtoolset.org/) a partir de `Product.wxs`. O número da
+  versão no nome vem do `Product.wxs`.
+- **`SQLRocket-Setup-1.1.0.exe`** — o mesmo `.msi` acima, empacotado num único `.exe`
   autoexecutável usando o **IExpress** (ferramenta que já vem em qualquer instalação do
   Windows), para quem precisa distribuir um `.exe` em vez de um `.msi`. Ao rodar, ele só
   extrai o `.msi` e chama `msiexec /i` nele — quem instala de verdade continua sendo o
@@ -39,17 +40,21 @@ A partir da raiz do repositório:
 .\installer\build-installer.ps1
 ```
 
-Os instaladores finais ficam em `installer\output\SQLRocket-Setup.msi` e
-`installer\output\SQLRocket-Setup.exe`.
+Os instaladores finais ficam em `installer\output\SQLRocket-Setup-1.1.0.msi` e
+`installer\output\SQLRocket-Setup-1.1.0.exe`.
 
 ## Como publicar uma nova versão
 
 1. Edite `<Version>` dentro de `installer\Product.wxs` (ex.: `1.1.0`) — é o
    que aparece em "Programas e Recursos" e o que aciona a atualização
-   automática sobre a versão anterior.
+   automática sobre a versão anterior. Mude também o `<Version>` dos dois
+   `.csproj` (`src\FerramentasDBA.Classes\FerramentasDBA.Classes.csproj` e
+   `src\FerramentasDBA.UI\FerramentasDBA.UI.csproj`): o script só continua se
+   as três versões forem iguais, e para com erro se alguma for diferente.
 2. **Não mexa** no `UpgradeCode` — precisa continuar o mesmo para sempre
    (ver o comentário no topo do arquivo).
-3. Rode `.\installer\build-installer.ps1` de novo.
+3. Rode `.\installer\build-installer.ps1` de novo. O nome dos arquivos
+   gerados leva a nova versão.
 
 ## Arquivos deste diretório
 
@@ -61,8 +66,9 @@ Os instaladores finais ficam em `installer\output\SQLRocket-Setup.msi` e
 | `publish\` | Saída do `dotnet publish` (gerada pelo script — não versionada) |
 | `output\` | O `.msi`/`.exe` finais, mais um `.cmd` auxiliar e o `.sed` gerado automaticamente (gerados pelo script — não versionados) |
 
-`publish\` e `output\` são recriados a cada execução do script, por isso
-estão no `.gitignore`.
+`publish\` é recriada a cada execução do script. `output\` não é: os instaladores
+de versões anteriores continuam lá (o teste de atualização precisa deles). O script
+só apaga o `.msi` e o `.exe` da versão que está gerando. Os dois estão no `.gitignore`.
 
 ## Se o `.exe` não for gerado automaticamente (gerar o `.sed` pelo assistente do IExpress)
 
@@ -73,7 +79,7 @@ usar esse arquivo automaticamente em toda execução futura, sem precisar repeti
 processo.
 
 1. Rode `.\installer\build-installer.ps1` pelo menos uma vez (mesmo que a parte do `.exe`
-   falhe) — isso garante que `installer\output\SQLRocket-Setup.msi` e
+   falhe) — isso garante que `installer\output\SQLRocket-Setup-1.1.0.msi` e
    `installer\output\instalar-msi.cmd` já existem, que são os dois arquivos que o
    assistente vai empacotar.
 2. Abra o menu Iniciar, digite `iexpress` e rode o **IExpress Wizard**.
@@ -83,23 +89,27 @@ processo.
 6. **"No prompt"** → Avançar.
 7. **"Do not display a license"** → Avançar.
 8. Em "Packaged Files", clique **Add** e selecione os dois arquivos:
-   `installer\output\SQLRocket-Setup.msi` e `installer\output\instalar-msi.cmd` →
+   `installer\output\SQLRocket-Setup-1.1.0.msi` e `installer\output\instalar-msi.cmd` →
    Avançar.
 9. Em "Install Program to Launch", no campo **Install Program**, escolha
    `instalar-msi.cmd` (deixe "Post Install Command" como `<None>`) → Avançar.
 10. Em "Show Window", escolha **Default** (ou "Minimized") → Avançar.
 11. Em "Finished Message", escolha **No message** → Avançar.
 12. Em "Package Name and Options": no campo do caminho, aponte exatamente para
-    `installer\output\SQLRocket-Setup.exe` (esse caminho exato — é onde o script espera
+    `installer\output\SQLRocket-Setup-1.1.0.exe` (esse caminho exato — é onde o script espera
     encontrar o `.exe` depois) → Avançar.
 13. Em "Configure Restart", escolha **No restart** → Avançar.
 14. Em "Save Self Extraction Directive (SED) file", marque **Save SED file as** e salve
     exatamente como `installer\SQLRocket-Setup.sed` (esse nome/local exatos — é onde o
     script procura) → Avançar → Avançar (compila) → **Finish**.
 
-Depois disso, `installer\output\SQLRocket-Setup.exe` já deve existir. Toda vez que rodar
+Depois disso, `installer\output\SQLRocket-Setup-1.1.0.exe` já deve existir. Toda vez que rodar
 `.\installer\build-installer.ps1` de novo, ele detecta o `installer\SQLRocket-Setup.sed`
 e usa ele automaticamente para regenerar o `.exe`, sem passar pelo assistente de novo.
+
+Esse `.sed` guarda o nome do `.msi` da versão em que foi feito. Quando mudar a versão,
+ele não serve mais: apague `installer\SQLRocket-Setup.sed` e refaça estes passos. Sem o
+arquivo feito à mão, o script gera um `.sed` novo sozinho, com o nome certo.
 
 ## Solução de problemas
 
