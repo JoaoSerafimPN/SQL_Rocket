@@ -458,6 +458,17 @@ internal sealed class AbaConsulta : UserControl
         // Em Produção, uma confirmação por banco atingido; nos outros ambientes,
         // uma pergunta só. Basta cancelar uma para nada rodar.
         var configuracao = _conectar.ConfiguracaoAtual;
+        if (configuracao?.EhProducao == true && criticos.FirstOrDefault(a => a.Banco is { Length: 0 }) is { } semBanco)
+        {
+            _abasResultado.SelectedTab = _abaPraticas;
+            MessageBox.Show(FindForm(),
+                $"Linha {semBanco.Linha + _linhaBase - 1}: {semBanco.Problema}\n\n" +
+                "Escreva o nome do banco no comando: em Produção, nada é executado sem saber qual banco será atingido.\n\n" +
+                "Nada foi executado.",
+                "SQL Rocket — comando perigoso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
+
         var porBanco = criticos
             .GroupBy(a => configuracao?.EhProducao == true ? a.Banco ?? _sessao.Banco : _sessao.Banco, StringComparer.Ordinal);
         foreach (var grupo in porBanco)

@@ -213,6 +213,23 @@ public class ConsultaBoasPraticasTests
     }
 
     [Theory]
+    [InlineData("RESTORE DATABASE @banco FROM DISK = 'x'")]
+    [InlineData("USE Vendas; RESTORE LOG @banco FROM DISK = 'x'")]
+    [InlineData("DBCC SHRINKDATABASE (@banco)")]
+    [InlineData("DBCC SHRINKDATABASE (5)")]
+    [InlineData("USE Vendas; DBCC SHRINKDATABASE (5, 10)")]
+    public void Critico_BancoEmVariavelOuNumero_NaoIdentificado(string sql)
+    {
+        Assert.Equal(string.Empty, Assert.Single(BancosCriticos(sql)));
+    }
+
+    [Fact]
+    public void Critico_ShrinkDoBancoZero_FicaNoBancoEmUso()
+    {
+        Assert.Null(Assert.Single(BancosCriticos("DBCC SHRINKDATABASE (0)")));
+    }
+
+    [Theory]
     [InlineData("RESTORE HEADERONLY FROM DISK = 'v.bak'")]
     [InlineData("RESTORE FILELISTONLY FROM DISK = 'v.bak'")]
     [InlineData("RESTORE LABELONLY FROM DISK = 'v.bak'")]

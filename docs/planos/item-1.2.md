@@ -310,7 +310,7 @@ Obrigatórias. As quatro mexem no mesmo arquivo: uma por vez, nesta ordem.
   - Conferir se é temporária para cada nome da lista, não só para o primeiro.
   - Arquivos: os mesmos. Dependência: R1.
   - Aceite: `DROP TABLE #t, dbo.Pedido` e a ordem inversa geram um aviso; `DROP TABLE #a, #b` não gera.
-- [ ] **R3. `[sonnet]` Banco não identificado é recusado em Produção** (G3)
+- [x] **R3. `[sonnet]` Banco não identificado é recusado em Produção** (G3)
   - Em `RESTORE` com variável e `SHRINKDATABASE` com variável ou número diferente de 0, usar `Banco = ""` (não identificado),
     distinto de `null` (banco da aba). Registrar isso no comentário de `AvisoBoaPraticaDto.Banco`.
   - Em `PodeExecutar`, em Produção, avisar "Escreva o nome do banco no comando" com a linha, e não executar.

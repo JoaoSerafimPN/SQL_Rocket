@@ -427,13 +427,17 @@ public static class AnalisadorBoasPraticas
             Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
                 $"RESTORE {c.Em(1).Valor.ToUpperInvariant()} sobrescreve os dados do banco.",
                 "Confirme o servidor, o banco de destino e o arquivo de backup antes de executar.",
-                NomeDeBanco(c.Em(2)) ?? bancoEmUso);
+                c.Em(2).Tipo == TipoTokenSql.Variavel ? string.Empty : NomeDeBanco(c.Em(2)) ?? bancoEmUso);
         }
 
         if (c.Tipo == "DBCC" && c.Em(1).EhUmaDe("SHRINKFILE", "SHRINKDATABASE"))
         {
-            // SHRINKDATABASE cita o banco; SHRINKFILE age no banco em uso.
-            var citado = c.Em(1).Eh("SHRINKDATABASE") ? NomeDeBanco(c.Em(3)) : null;
+            // SHRINKDATABASE cita o banco (0 = o em uso); SHRINKFILE age no banco em uso.
+            // Em variável ou número, não há como saber qual é o banco.
+            var citado = !c.Em(1).Eh("SHRINKDATABASE") ? null
+                : c.Em(3).Tipo == TipoTokenSql.Variavel || (c.Em(3).Tipo == TipoTokenSql.Numero && c.Em(3).Valor != "0")
+                    ? string.Empty
+                    : NomeDeBanco(c.Em(3));
             Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
                 $"DBCC {c.Em(1).Valor.ToUpperInvariant()} reduz os arquivos: fragmenta índices e pesa no servidor.",
                 "Só reduza se o espaço não for voltar a ser usado, e fora do horário de pico.",
