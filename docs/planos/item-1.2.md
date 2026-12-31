@@ -178,7 +178,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Dependência: 7.
   - Aceite: um teste que acusa e um parecido que não acusa para cada grupo.
 
-- [ ] **9. `[sonnet]` Confirmação no editor de consultas**
+- [x] **9. `[sonnet]` Confirmação no editor de consultas**
   - Em `AbaConsulta.PodeExecutar`, trocar o `MessageBox` de "comando perigoso" por `ConfirmacaoDestrutiva.Confirmar`. Guardar o
     `Conectar_SQL` recebido no construtor para ler a configuração.
   - Em Produção, chamar uma vez para cada banco distinto entre os críticos (`aviso.Banco ?? _sessao.Banco`), listando só os

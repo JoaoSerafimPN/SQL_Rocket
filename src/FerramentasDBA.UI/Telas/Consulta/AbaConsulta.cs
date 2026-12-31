@@ -20,6 +20,7 @@ internal sealed class AbaConsulta : UserControl
     private static readonly Font FonteBotao = new("Segoe UI", 9F, FontStyle.Bold);
     private static readonly Font FonteMensagens = new("Consolas", 9.5F);
 
+    private readonly Conectar_SQL _conectar;
     private readonly SessaoConsulta _sessao;
     private readonly Modulo_PlanoExecucao _moduloPlano;
     private readonly Action<string> _abrirPlanoExterno;
@@ -72,6 +73,7 @@ internal sealed class AbaConsulta : UserControl
 
     public AbaConsulta(Conectar_SQL conectar, Modulo_PlanoExecucao moduloPlano, Action<string> abrirPlanoExterno)
     {
+        _conectar = conectar;
         _sessao = new SessaoConsulta(conectar);
         _moduloPlano = moduloPlano;
         _abrirPlanoExterno = abrirPlanoExterno;
@@ -453,19 +455,27 @@ internal sealed class AbaConsulta : UserControl
             return true;
         }
 
-        var resposta = MessageBox.Show(FindForm(),
-            $"Servidor: {_sessao.Servidor}\nBanco: {_sessao.Banco}\n\n" +
-            string.Join("\n", criticos.Take(8).Select(a => $"Linha {a.Linha}: {a.Problema}")) +
-            (criticos.Count > 8 ? $"\n... e mais {criticos.Count - 8}." : string.Empty) +
-            (_chkTransacao.Checked
-                ? "\n\nVai rodar em transação: você poderá desfazer depois."
-                : "\n\nSem transação, isso NÃO poderá ser desfeito.") +
-            "\n\nExecutar mesmo assim?",
-            "SQL Rocket — comando perigoso", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-        if (resposta != DialogResult.Yes)
+        // Em Produção, uma confirmação por banco atingido; nos outros ambientes,
+        // uma pergunta só. Basta cancelar uma para nada rodar.
+        var configuracao = _conectar.ConfiguracaoAtual;
+        var porBanco = criticos
+            .GroupBy(a => configuracao?.EhProducao == true ? a.Banco ?? _sessao.Banco : _sessao.Banco, StringComparer.Ordinal);
+        foreach (var grupo in porBanco)
         {
-            _abasResultado.SelectedTab = _abaPraticas;
-            return false;
+            var mensagem =
+                (configuracao?.EhProducao == true ? string.Empty : $"Servidor: {_sessao.Servidor}\nBanco: {_sessao.Banco}\n\n") +
+                string.Join("\n", grupo.Take(8).Select(a => $"Linha {a.Linha + _linhaBase - 1}: {a.Problema}")) +
+                (grupo.Count() > 8 ? $"\n... e mais {grupo.Count() - 8}." : string.Empty) +
+                (_chkTransacao.Checked
+                    ? "\n\nVai rodar em transação: você poderá desfazer depois."
+                    : "\n\nSem transação, isso NÃO poderá ser desfeito.") +
+                "\n\nExecutar mesmo assim?";
+
+            if (!ConfirmacaoDestrutiva.Confirmar(FindForm(), configuracao, grupo.Key, mensagem, "SQL Rocket — comando perigoso"))
+            {
+                _abasResultado.SelectedTab = _abaPraticas;
+                return false;
+            }
         }
 
         return true;
