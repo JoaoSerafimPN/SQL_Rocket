@@ -1,10 +1,10 @@
 # Roteiro do SQL Rocket
 
-Lista única do que fazer, em ordem. Um item por vez: cada um vira um commit na `main`.
+Lista única do que fazer, em ordem. Um item por vez.
 
 **Como usar com o Claude Code:** abra na pasta do projeto e peça "faça o item 1.2 do
-docs/ROADMAP.md". O Opus planeja e espera a sua aprovação; aprovado, ele manda o Sonnet
-desenvolver, confere o resultado, marca com `[x]` e faz o commit.
+docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação; o desenvolvedor
+(Sonnet) e o auxiliar (Haiku) executam; o arquiteto revisa e o item é marcado com `[x]`.
 
 ## Etapa 0 — Feito em 31/12/2026
 
@@ -12,8 +12,7 @@ desenvolver, confere o resultado, marca com `[x]` e faz o commit.
 - [x] **0.2 Log de erros depois de instalado:** grava em `%APPDATA%\SQL Rocket\logs`.
 - [x] **0.3 Deadlock:** "Bloqueio Solicitado" mostra o modo que o processo pediu.
 - [x] **0.4 Uma branch só:** `main`.
-
-- [x] **0.5 Autocompletar** (era o 2.1): tabelas, colunas, apelidos e palavras-chave, ao digitar ou com
+- [x] **0.5 Autocompletar** (antigo 2.1): tabelas, colunas, apelidos e palavras-chave, ao digitar ou com
   Ctrl+Espaço.
 
 ## Etapa 1 — Fechar a versão 1.1
@@ -29,7 +28,6 @@ desenvolver, confere o resultado, marca com `[x]` e faz o commit.
 
 ## Etapa 2 — Editor de consultas, segunda parte
 
-- [x] **2.1 Autocompletar.** Feito, ver 0.5.
 - [ ] **2.2 Localizar e substituir** (Ctrl+F, Ctrl+H).
 - [ ] **2.3 Histórico das consultas executadas**, com busca. Decidir antes: textos podem conter
   senhas (`CREATE LOGIN`), então não gravar esses comandos.

@@ -28,3 +28,6 @@ docs/MELHORIAS_SUGERIDAS.md
 docs/CORRECOES_APLICADAS.md
 installer/Bundle.wxs
 src/FerramentasDBA.UI/Assets/LoginBackground.png
+
+## Cópias que o aplicativo do Claude grava na pasta
+Claude outputs/

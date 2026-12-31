@@ -1,28 +1,24 @@
 # SQL Rocket — instruções para o Claude Code
 
-## Divisão de modelos (regra deste projeto)
+## Divisão de modelos (mesmo padrão do Painel PWI)
 
-O **Opus é o orquestrador**: conversa com o João, planeja, distribui o trabalho e confere o
-resultado. Quem executa são os subagentes.
-
-| Trabalho | Modelo | Quem |
+| Agente | Modelo | O que faz |
 |---|---|---|
-| Entender o pedido, planejar, distribuir, revisar, fazer o commit | **Opus** | Sessão principal (`.claude/settings.json`) |
-| Criar e alterar código, testes e documentação | **Sonnet** | Subagente `desenvolvedor` |
-| Mover e renomear arquivos e pastas | **Haiku** | Subagente `organizador-arquivos` |
+| `arquiteto` | **Opus** | Planeja o item, decide, divide em tarefas e revisa no fim |
+| `desenvolvedor` | **Sonnet** | Implementa as tarefas `[sonnet]`: código, T-SQL e testes |
+| `auxiliar` | **Haiku** | Executa as tarefas `[haiku]`: mover arquivos, textos, documentação |
+
+A sessão principal roda em Sonnet (`.claude/settings.json`) e só encaminha: chama os agentes, repassa o resultado ao João e não escreve código por conta própria.
 
 Ordem de cada item do `docs/ROADMAP.md`:
 
-1. **Planejar.** Leia o código envolvido e apresente o plano. Espere a aprovação do João antes de alterar qualquer arquivo.
-2. **Distribuir.** Passe ao `desenvolvedor` tarefas completas: arquivos, comportamento esperado, regras que se aplicam e quais testes escrever. Ele não vê a conversa. Tarefas que mexem no mesmo arquivo vão uma depois da outra, nunca em paralelo.
-3. **Conferir.** Leia o diff e rode o build e os testes; não confie só no relato do subagente. Se algo estiver errado, devolva ao `desenvolvedor` dizendo o que corrigir.
-4. **Concluir.** Marque o item no roteiro, faça o commit na `main` e diga ao João o que mudou e o que ele precisa testar.
+1. O `arquiteto` escreve o plano em `docs/planos/item-X.Y.md`.
+2. Mostre o plano ao João e **espere a aprovação**. Nenhum código antes disso.
+3. Passe as tarefas ao `desenvolvedor` e ao `auxiliar`, conforme a etiqueta e na ordem das dependências. Tarefas no mesmo arquivo nunca em paralelo.
+4. O `arquiteto` revisa. O que ele apontar volta como tarefa.
+5. Com a revisão limpa, marque o item no roteiro e diga ao João o que mudou e o que ele precisa testar.
 
-- A sessão principal não escreve código nem move arquivos. Exceção: correção de uma ou duas linhas encontrada na conferência.
-- Se mover ou renomear exigir mudança de código, o `organizador-arquivos` lista os pontos e o `desenvolvedor` corrige.
-- Subagente novo deve declarar `model:`. Sem esse campo ele herda o modelo da sessão e roda em Opus.
-
-Este arquivo é orientação, não trava. Se o modelo for trocado com `/model`, `/model opus` volta ao padrão.
+Este arquivo é orientação, não trava.
 
 ## Contexto do projeto
 
@@ -32,7 +28,7 @@ Este arquivo é orientação, não trava. Se o modelo for trocado com `/model`, 
   - `tests/FerramentasDBA.Classes.Tests` (xUnit): testes da camada de negócio.
 - As imagens de `src/FerramentasDBA.UI/Assets` são recursos embutidos lidos pelo nome (ex.: `RecursosVisuais` carrega `"Logo.png"`). Renomear uma exige atualizar o `.csproj` e o código, senão quebra. Os `.sql` de `src/FerramentasDBA.Classes/Scripts` também são embutidos e o `ScriptLoader` os lê pelo nome, mas hoje nenhum módulo o chama (o T-SQL está inline; ver `docs/DOCUMENTACAO_TECNICA.md` §5).
 - Esta pasta (`Ferramenta_DBA`) é a única cópia do projeto: todas as mudanças são feitas aqui.
-- Uma branch só: `main`. Não crie outras branches; faça um commit por item concluído, direto na `main`. O envio para o GitHub é feito pelo João, no GitHub Desktop.
+- Uma branch só: `main`. Não crie outras branches; faça um commit por tarefa concluída, direto na `main`. O envio para o GitHub é feito pelo João, no GitHub Desktop.
 - O que fazer e em que ordem está em `docs/ROADMAP.md`. Ao concluir um item, marque-o lá no mesmo commit.
 - Tela nova é um UserControl próprio em `src/FerramentasDBA.UI/Telas/<Área>/` (modelo: `Telas/Consulta`). Não acrescente telas dentro do `Menu_Raiz.cs`.
 - Depois de mudar código, rode:
