@@ -5799,13 +5799,21 @@ public partial class Menu_Raiz : Form
             }
             try
             {
-                grid.DataSource = await _moduloAdmin.ObterUsuariosBancoAsync(banco);
+                var usuarios = await _moduloAdmin.ObterUsuariosBancoAsync(banco);
+
+                // O banco pode ter mudado enquanto a consulta rodava.
+                if (cmbBanco.SelectedItem as string == banco)
+                {
+                    grid.DataSource = usuarios;
+                }
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
+
+        cmbBanco.SelectedIndexChanged += (_, _) => _ = CarregarUsuariosAsync();
 
         async Task CarregarBancosAsync()
         {
@@ -5824,13 +5832,6 @@ public partial class Menu_Raiz : Form
             if (cmbBanco.Items.Count > 0)
             {
                 cmbBanco.SelectedIndex = 0;
-            }
-
-            cmbBanco.SelectedIndexChanged += (_, _) => _ = CarregarUsuariosAsync();
-
-            if (cmbBanco.Items.Count > 0)
-            {
-                await CarregarUsuariosAsync();
             }
         }
 
@@ -5906,13 +5907,12 @@ public partial class Menu_Raiz : Form
                 var bancos = await _moduloAdmin.ObterBancosDadosAsync();
                 cmbBanco.Items.Clear();
                 cmbBanco.Items.AddRange(bancos.ToArray());
-                if (bancoAnterior != null && cmbBanco.Items.Contains(bancoAnterior))
+                cmbBanco.SelectedItem = SelecaoDeBanco.AposAtualizar(bancoAnterior, bancos);
+                var sumiu = bancoAnterior != null && cmbBanco.SelectedItem is null;
+                if (sumiu)
                 {
-                    cmbBanco.SelectedItem = bancoAnterior;
-                }
-                else if (cmbBanco.Items.Count > 0)
-                {
-                    cmbBanco.SelectedIndex = 0;
+                    grid.DataSource = null;
+                    lblStatus.Text = $"O banco \"{bancoAnterior}\" não existe mais. Escolha outro em Banco de Dados.";
                 }
 
                 var logins = await _moduloAdmin.ObterLoginsAsync();
@@ -5929,6 +5929,10 @@ public partial class Menu_Raiz : Form
                 }
 
                 await CarregarUsuariosAsync();
+                if (sumiu)
+                {
+                    MessageBox.Show(this, lblStatus.Text, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
             }
             catch (Exception ex)
             {
@@ -6237,6 +6241,16 @@ public partial class Menu_Raiz : Form
         pnlRodape.Controls.Add(btnAplicar);
         pnlRodape.Controls.Add(lblStatus);
 
+        // As grades são do banco em que foram carregadas: sem ele, não podem ser aplicadas em outro.
+        void DescartarPermissoes()
+        {
+            cmbUsuario.Items.Clear();
+            gridPapeis.DataSource = null;
+            gridPermissoes.DataSource = null;
+            gridObjetos.DataSource = null;
+            btnAplicar.Enabled = false;
+        }
+
         async Task CarregarUsuariosAsync()
         {
             if (cmbBanco.SelectedItem is not string banco)
@@ -6246,6 +6260,10 @@ public partial class Menu_Raiz : Form
             try
             {
                 var usuarios = await _moduloAdmin.ObterUsuariosBancoAsync(banco);
+                if (cmbBanco.SelectedItem as string != banco)
+                {
+                    return;
+                }
                 cmbUsuario.Items.Clear();
                 cmbUsuario.Items.AddRange(usuarios.Cast<object>().ToArray());
                 if (cmbUsuario.Items.Count > 0)
@@ -6258,6 +6276,8 @@ public partial class Menu_Raiz : Form
                 MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
+
+        cmbBanco.SelectedIndexChanged += (_, _) => _ = CarregarUsuariosAsync();
 
         async Task CarregarBancosAsync()
         {
@@ -6276,13 +6296,6 @@ public partial class Menu_Raiz : Form
             if (cmbBanco.Items.Count > 0)
             {
                 cmbBanco.SelectedIndex = 0;
-            }
-
-            cmbBanco.SelectedIndexChanged += (_, _) => _ = CarregarUsuariosAsync();
-
-            if (cmbBanco.Items.Count > 0)
-            {
-                await CarregarUsuariosAsync();
             }
         }
 
@@ -6337,9 +6350,16 @@ public partial class Menu_Raiz : Form
             Cursor = Cursors.WaitCursor;
             try
             {
-                gridPapeis.DataSource = await _moduloAdmin.ObterPapeisBancoAsync(banco, usuario.Nome);
-                gridPermissoes.DataSource = await _moduloAdmin.ObterPermissoesBancoGranularesAsync(banco, usuario.Nome);
-                gridObjetos.DataSource = await _moduloAdmin.ObterPermissoesObjetosAsync(banco, usuario.Nome);
+                var papeis = await _moduloAdmin.ObterPapeisBancoAsync(banco, usuario.Nome);
+                var permissoes = await _moduloAdmin.ObterPermissoesBancoGranularesAsync(banco, usuario.Nome);
+                var objetos = await _moduloAdmin.ObterPermissoesObjetosAsync(banco, usuario.Nome);
+                if (cmbBanco.SelectedItem as string != banco)
+                {
+                    return;
+                }
+                gridPapeis.DataSource = papeis;
+                gridPermissoes.DataSource = permissoes;
+                gridObjetos.DataSource = objetos;
                 AplicarFiltroObjetos();
                 btnAplicar.Enabled = true;
                 lblStatus.Text = $"Permissões de \"{usuario.Nome}\" no banco \"{banco}\" carregadas em {DateTime.Now:HH:mm:ss}.";
@@ -6368,13 +6388,13 @@ public partial class Menu_Raiz : Form
                 var bancos = await _moduloAdmin.ObterBancosDadosAsync();
                 cmbBanco.Items.Clear();
                 cmbBanco.Items.AddRange(bancos.ToArray());
-                if (bancoAnterior != null && cmbBanco.Items.Contains(bancoAnterior))
+                cmbBanco.SelectedItem = SelecaoDeBanco.AposAtualizar(bancoAnterior, bancos);
+                if (bancoAnterior != null && cmbBanco.SelectedItem is null)
                 {
-                    cmbBanco.SelectedItem = bancoAnterior;
-                }
-                else if (cmbBanco.Items.Count > 0)
-                {
-                    cmbBanco.SelectedIndex = 0;
+                    DescartarPermissoes();
+                    lblStatus.Text = $"O banco \"{bancoAnterior}\" não existe mais. Escolha outro em Banco.";
+                    MessageBox.Show(this, lblStatus.Text, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
                 }
 
                 // CarregarUsuariosAsync já roda sozinha via
@@ -6426,6 +6446,14 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
+            // A lista pode ter sido atualizada com a confirmação aberta.
+            if (cmbBanco.SelectedItem as string != banco || !ReferenceEquals(gridPapeis.DataSource, papeis))
+            {
+                MessageBox.Show(this, "O banco mudou enquanto a confirmação estava aberta. Nada foi aplicado.", "SQL Rocket",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             btnAplicar.Enabled = false;
             Cursor = Cursors.WaitCursor;
             try
@@ -6443,7 +6471,7 @@ public partial class Menu_Raiz : Form
             finally
             {
                 Cursor = Cursors.Default;
-                btnAplicar.Enabled = true;
+                btnAplicar.Enabled = gridPapeis.DataSource is not null;
             }
         };
 
