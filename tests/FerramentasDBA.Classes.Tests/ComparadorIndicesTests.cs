@@ -23,9 +23,10 @@ public class ComparadorIndicesTests
 
     private static AplicacaoComparadorDto Planejar(
         ComparacaoIndiceDto[] linhas, DefinicaoIndice[] origem, DefinicaoIndice[] destino,
-        bool origemParaDestino = true, int fillFactor = 0, string local = "PRIMARY") =>
+        bool origemParaDestino = true, int fillFactor = 0, string local = "PRIMARY",
+        bool particionada = false, bool comprimida = false) =>
         Modulo_Comparador.PlanejarIndices(linhas, origem, destino, fillFactor, new[] { "PRIMARY", "FG2" },
-            new[] { ("dbo", "Cmp", local) }, origemParaDestino);
+            new[] { ("dbo", "Cmp", local, particionada, comprimida) }, origemParaDestino);
 
     [Fact]
     public void Diferente_ExcluiERecriaNoLadoAlterado_NosDoisSentidos()
@@ -123,6 +124,37 @@ public class ComparadorIndicesTests
 
         Assert.Contains("move a tabela inteira", Assert.Single(plano.Avisos));
         Assert.Empty(Planejar(new[] { Linha(a, null) }, new[] { a }, Array.Empty<DefinicaoIndice>(), local: "FG2").Avisos);
+    }
+
+    [Theory]
+    [InlineData("CLUSTERED", true, true)]
+    [InlineData("CLUSTERED", false, false)]
+    [InlineData("NONCLUSTERED", true, false)]
+    public void SemCompressaoSoEhEscritaNoClusteredDeTabelaComprimida(string tipo, bool comprimida, bool escreve)
+    {
+        var a = Indice() with { Tipo = tipo };
+
+        var plano = Planejar(new[] { Linha(a, null) }, new[] { a }, Array.Empty<DefinicaoIndice>(), comprimida: comprimida);
+
+        Assert.Equal(
+            escreve ? ScriptIndice.MontarRecriacao(a).Replace("\nON ", "\nWITH (DATA_COMPRESSION = NONE)\nON ") : ScriptIndice.MontarRecriacao(a),
+            plano.Lote);
+    }
+
+    [Fact]
+    public void ClusteredEmTabelaParticionada_EhRecusado()
+    {
+        var a = Indice() with { Tipo = "CLUSTERED" };
+        var comum = Indice("IX_B");
+
+        var plano = Planejar(new[] { Linha(a, null), Linha(comum, null) }, new[] { a, comum }, Array.Empty<DefinicaoIndice>(),
+            particionada: true);
+
+        Assert.Equal(ScriptIndice.MontarRecriacao(comum), plano.Lote);
+        var recusado = Assert.Single(plano.Recusados);
+        Assert.Equal("dbo.Cmp / IX_A", recusado.Item);
+        Assert.Contains("particionada", Assert.Single(recusado.Motivos));
+        Assert.Empty(plano.Avisos);
     }
 
     [Theory]

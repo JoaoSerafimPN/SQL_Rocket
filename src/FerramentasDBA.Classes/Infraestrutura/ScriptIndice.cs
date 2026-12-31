@@ -268,7 +268,10 @@ public static class ScriptIndice
             "\n" + MontarRecriacao(def) + "\n";
     }
 
-    public static string MontarRecriacao(DefinicaoIndice def)
+    /// <param name="escreverSemCompressao">
+    /// Escreve DATA_COMPRESSION = NONE: num clustered criado sobre tabela comprimida, omitir herda a compressão dela.
+    /// </param>
+    public static string MontarRecriacao(DefinicaoIndice def, bool escreverSemCompressao = false)
     {
         var colunas = ColunasChave(def);
         var partes = new List<string>();
@@ -283,7 +286,7 @@ public static class ScriptIndice
             partes.Add($"CREATE {(def.Unico ? "UNIQUE " : string.Empty)}{def.Tipo} INDEX {Nome(def.Nome)} ON {Tabela(def)} ({colunas})");
         }
 
-        partes.AddRange(Complementos(def));
+        partes.AddRange(Complementos(def, escreverSemCompressao));
 
         if (!string.IsNullOrWhiteSpace(def.Filegroup))
         {
@@ -302,7 +305,7 @@ public static class ScriptIndice
     {
         var comandos = definicoes.OrderBy(d => d.EhClustered).Select(MontarExclusao)
             .Append(alterColumn)
-            .Concat(definicoes.OrderByDescending(d => d.EhClustered).Select(MontarRecriacao));
+            .Concat(definicoes.OrderByDescending(d => d.EhClustered).Select(d => MontarRecriacao(d)));
         return string.Join("\n", comandos);
     }
 
@@ -310,7 +313,7 @@ public static class ScriptIndice
         string.Join(", ", def.Colunas.Select(c => $"{Nome(c.Nome)} {(c.Descendente ? "DESC" : "ASC")}"));
 
     // INCLUDE e WHERE (que restrição não tem) e o WITH.
-    private static IEnumerable<string> Complementos(DefinicaoIndice def)
+    private static IEnumerable<string> Complementos(DefinicaoIndice def, bool escreverSemCompressao = false)
     {
         if (!def.EhRestricao)
         {
@@ -333,6 +336,7 @@ public static class ScriptIndice
         if (!def.BloqueioDePagina) opcoes.Add("ALLOW_PAGE_LOCKS = OFF");
         if (def.OtimizarChaveSequencial) opcoes.Add("OPTIMIZE_FOR_SEQUENTIAL_KEY = ON");
         if (def.Compressao?.ToUpperInvariant() is "ROW" or "PAGE") opcoes.Add($"DATA_COMPRESSION = {def.Compressao.ToUpperInvariant()}");
+        else if (escreverSemCompressao) opcoes.Add("DATA_COMPRESSION = NONE");
         if (opcoes.Count > 0)
         {
             yield return $"WITH ({string.Join(", ", opcoes)})";

@@ -106,12 +106,16 @@ public class Modulo_Comparador
         var fillFactorPadrao = await Modulo_Indices.LerFillFactorPadraoAsync(alvo, ct);
         var espacos = (await Modulo_Indices.LerLinhasAsync(alvo, "SELECT name FROM sys.data_spaces;", ct))
             .Select(l => (string)l["name"]!).ToList();
-        // Onde está cada tabela hoje (heap ou clustered): criar um clustered noutro lugar a move.
+        // Onde e como está cada tabela hoje (heap ou clustered): criar um clustered noutro lugar a move,
+        // tira a partição, e sem DATA_COMPRESSION ele herda a compressão dela.
         var locais = (await Modulo_Indices.LerLinhasAsync(alvo,
-                "SELECT OBJECT_SCHEMA_NAME(I.object_id) AS esquema_, OBJECT_NAME(I.object_id) AS tabela_, D.name AS espaco_ " +
+                "SELECT OBJECT_SCHEMA_NAME(I.object_id) AS esquema_, OBJECT_NAME(I.object_id) AS tabela_, D.name AS espaco_, D.type AS tipo_espaco_, " +
+                "CASE WHEN EXISTS (SELECT 1 FROM sys.partitions AS P WHERE P.object_id = I.object_id AND P.index_id = I.index_id " +
+                "AND P.data_compression <> 0) THEN 1 ELSE 0 END AS comprimida_ " +
                 "FROM sys.indexes AS I JOIN sys.data_spaces AS D ON D.data_space_id = I.data_space_id " +
                 "JOIN sys.tables AS T ON T.object_id = I.object_id WHERE I.index_id IN (0, 1);", ct))
-            .Select(l => ((string)l["esquema_"]!, (string)l["tabela_"]!, (string)l["espaco_"]!)).ToList();
+            .Select(l => ((string)l["esquema_"]!, (string)l["tabela_"]!, (string)l["espaco_"]!,
+                ((string)l["tipo_espaco_"]!).Trim() == "PS", Convert.ToInt32(l["comprimida_"]) == 1)).ToList();
 
         return PlanejarIndices(linhas, indicesOrigem, indicesDestino, fillFactorPadrao, espacos, locais, origemParaDestino);
     }
@@ -121,7 +125,7 @@ public class Modulo_Comparador
     /// TODOS os índices de cada banco, inclusive chaves e restrições.
     /// </summary>
     /// <param name="fillFactorPadraoAlvo">Padrão do servidor alterado, para o índice com fill factor 0.</param>
-    /// <param name="locaisAlvo">Filegroup ou esquema de partição em que cada tabela do lado alterado está.</param>
+    /// <param name="locaisAlvo">Onde cada tabela do lado alterado está, se é particionada e se está comprimida.</param>
     /// <remarks>
     /// "Aplicar" nunca exclui um índice sem ter a definição para recriá-lo no
     /// lugar: o que só existe no lado alterado é apenas contado.
@@ -132,7 +136,7 @@ public class Modulo_Comparador
         IReadOnlyList<DefinicaoIndice> indicesDestino,
         int fillFactorPadraoAlvo,
         IReadOnlyCollection<string> espacosAlvo,
-        IReadOnlyList<(string Esquema, string Tabela, string Espaco)> locaisAlvo,
+        IReadOnlyList<(string Esquema, string Tabela, string Espaco, bool Particionada, bool Comprimida)> locaisAlvo,
         bool origemParaDestino)
     {
         var origem = MapaDeIndices(indicesOrigem, "de origem");
@@ -146,6 +150,7 @@ public class Modulo_Comparador
         static bool Mesmo(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
         var aplicaveis = new List<(DefinicaoIndice Novo, DefinicaoIndice? Atual)>();
+        var escreverSemCompressao = new HashSet<DefinicaoIndice>(ReferenceEqualityComparer.Instance);
         var recusados = new List<ItemRecusadoDto>();
         var avisos = new List<string>();
         var soNoAlvo = 0;
@@ -176,26 +181,38 @@ public class Modulo_Comparador
             var item = $"{fonte.Esquema}.{fonte.Tabela} / {fonte.Nome}";
             var daTabela = indicesAlvo.Where(i => Mesmo(i.Esquema, fonte.Esquema) && Mesmo(i.Tabela, fonte.Tabela)).ToList();
             var motivos = ScriptIndice.MotivosParaAplicar(fonte, daTabela, espacosAlvo);
+            var local = locaisAlvo.FirstOrDefault(l => Mesmo(l.Esquema, fonte.Esquema) && Mesmo(l.Tabela, fonte.Tabela));
+            if (fonte.EhClustered && local.Particionada)
+            {
+                motivos.Add("no lado alterado, a tabela é particionada, e criar o clustered tiraria a partição dela");
+            }
+
             if (motivos.Count > 0)
             {
                 recusados.Add(new ItemRecusadoDto(item, motivos));
                 continue;
             }
 
-            var local = locaisAlvo.FirstOrDefault(l => Mesmo(l.Esquema, fonte.Esquema) && Mesmo(l.Tabela, fonte.Tabela)).Espaco;
-            if (fonte.EhClustered && local is not null && !Mesmo(local, fonte.Filegroup!))
+            if (fonte.EhClustered && local.Espaco is not null && !Mesmo(local.Espaco, fonte.Filegroup!))
             {
-                avisos.Add($"{item} é clustered e fica em \"{fonte.Filegroup}\": move a tabela inteira de \"{local}\" para lá.");
+                avisos.Add($"{item} é clustered e fica em \"{fonte.Filegroup}\": move a tabela inteira de \"{local.Espaco}\" para lá.");
             }
 
-            aplicaveis.Add((fonte with { FillFactor = ScriptIndice.FillFactorEfetivo(fonte.FillFactor, fillFactorPadraoAlvo) }, atual));
+            var novo = fonte with { FillFactor = ScriptIndice.FillFactorEfetivo(fonte.FillFactor, fillFactorPadraoAlvo) };
+            if (fonte.EhClustered && local.Comprimida && Mesmo(fonte.Compressao!, "NONE"))
+            {
+                escreverSemCompressao.Add(novo);
+            }
+
+            aplicaveis.Add((novo, atual));
         }
 
         // Todas as exclusões antes (clustered por último) e depois as criações (clustered primeiro),
         // para os nonclustered não serem reconstruídos à toa.
         var comandos = aplicaveis.Where(a => a.Atual is not null).Select(a => a.Atual!).OrderBy(d => d.EhClustered)
             .Select(ScriptIndice.MontarExclusao)
-            .Concat(aplicaveis.Select(a => a.Novo).OrderByDescending(d => d.EhClustered).Select(ScriptIndice.MontarRecriacao));
+            .Concat(aplicaveis.Select(a => a.Novo).OrderByDescending(d => d.EhClustered)
+                .Select(d => ScriptIndice.MontarRecriacao(d, escreverSemCompressao.Contains(d))));
 
         return new AplicacaoComparadorDto
         {
