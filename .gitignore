@@ -15,8 +15,14 @@ obj/
 installer/publish/
 installer/output/
 
-## Claude Code — configuração local de cada pessoa (a do projeto, .claude/settings.json, é versionada)
+## Claude Code — configuração local de cada pessoa
 .claude/settings.local.json
+
+## Claude Code e planos: ficam só na máquina do João, não entram nos commits (decisão de 31/12/2026)
+# Nunca usar `git add -f` nestes caminhos.
+.claude/
+CLAUDE.md
+docs/planos/
 
 ## Saída de ferramentas de análise (gerada)
 graphify-out/
