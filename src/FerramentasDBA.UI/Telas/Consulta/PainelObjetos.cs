@@ -94,6 +94,15 @@ internal sealed class PainelObjetos : UserControl
     {
         // Trocas rápidas de banco: só a última carga pode preencher a árvore.
         var carga = ++_carga;
+        if (_sessao.SemBanco)
+        {
+            _objetos = new List<ObjetoBancoDto>();
+            Montar();
+            ListaMudou?.Invoke(this, EventArgs.Empty);
+            _estado.Text = "Escolha um banco.";
+            return;
+        }
+
         _estado.Text = "Carregando objetos...";
         try
         {

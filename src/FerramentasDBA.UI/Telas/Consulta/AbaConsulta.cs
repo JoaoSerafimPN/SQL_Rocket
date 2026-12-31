@@ -39,6 +39,11 @@ internal sealed class AbaConsulta : UserControl
     private readonly CheckBox _chkEstatisticas = CriarOpcao("Leituras e tempo");
     private readonly FlowLayoutPanel _pnlTransacao;
     private readonly Label _lblTransacao = new() { AutoSize = true, ForeColor = Color.White, Font = FonteBotao, Margin = new Padding(4, 9, 12, 0) };
+    private readonly Label _lblSemBanco = new()
+    {
+        Dock = DockStyle.Top, Height = 40, BackColor = Color.FromArgb(200, 40, 40), ForeColor = Color.White, Font = FonteBotao,
+        Padding = new Padding(8, 0, 8, 0), TextAlign = ContentAlignment.MiddleLeft, Visible = false
+    };
     private readonly SplitContainer _divObjetos = new() { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
     private readonly SplitContainer _divResultado = new() { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
     private readonly TabControl _abasResultado = new() { Dock = DockStyle.Fill };
@@ -68,6 +73,7 @@ internal sealed class AbaConsulta : UserControl
     private DateTime _inicioExecucao;
     private string _textoEstado = "Pronto.";
     private bool _preenchendoBancos;
+    private bool _transacaoPerdida;
     private bool _divisoesAjustadas;
     private int _linhaBase = 1;
 
@@ -95,6 +101,7 @@ internal sealed class AbaConsulta : UserControl
         // O Fill entra primeiro; os de borda, depois (mesma regra do resto do app).
         Controls.Add(_divObjetos);
         Controls.Add(_pnlTransacao);
+        Controls.Add(_lblSemBanco);
         Controls.Add(MontarOpcoes());
         Controls.Add(MontarFerramentas());
         Controls.Add(_lblEstado);
@@ -333,6 +340,14 @@ internal sealed class AbaConsulta : UserControl
     {
         if (Executando)
         {
+            return;
+        }
+
+        if (_sessao.SemBanco)
+        {
+            MessageBox.Show(FindForm(), "Escolha um banco na lista Banco. Nada foi executado.", "SQL Rocket",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            _cmbBanco.Focus();
             return;
         }
 
@@ -883,9 +898,13 @@ internal sealed class AbaConsulta : UserControl
     {
         var (linha, coluna) = _editor.PosicaoCursor;
         var tempo = _relogio.Enabled ? $" {(DateTime.Now - _inicioExecucao).TotalSeconds:N0} s" : string.Empty;
-        _lblEstado.Text = $"{_textoEstado}{tempo}    |    {_sessao.Servidor}  ·  {(_sessao.Banco.Length == 0 ? "banco padrão" : _sessao.Banco)}" +
+        _lblEstado.Text = $"{_textoEstado}{tempo}    |    {_sessao.Servidor}  ·  {(_sessao.SemBanco ? "sem banco" : _sessao.Banco.Length == 0 ? "banco padrão" : _sessao.Banco)}" +
                           $"{(_sessao.Spid is { } spid ? $"  ·  sessão {spid}" : string.Empty)}    |    Lin {linha}, Col {coluna}";
 
+        _lblSemBanco.Visible = _sessao.SemBanco;
+        _lblSemBanco.Text = $"O banco {_sessao.BancoPerdido} não existe mais ou não está acessível. " +
+                            "Escolha outro na lista Banco; nada será executado até lá." +
+                            (_transacaoPerdida ? " A transação aberta foi desfeita pelo servidor." : string.Empty);
         _pnlTransacao.Visible = TemTransacaoAberta;
         _lblTransacao.Text = "Transação aberta: as alterações ainda não valem para os outros usuários e podem estar bloqueando tabelas.";
     }
