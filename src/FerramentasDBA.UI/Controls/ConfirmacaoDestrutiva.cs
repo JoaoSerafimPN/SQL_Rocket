@@ -41,11 +41,13 @@ internal static class ConfirmacaoDestrutiva
 
     /// <summary>
     /// Devolve true só quando o usuário confirmar. <paramref name="banco"/> tem de
-    /// ser o mesmo que será usado na execução.
+    /// ser o mesmo que será usado na execução. <paramref name="exigirNome"/> pede o nome
+    /// do banco mesmo que a conexão não seja Produção (regra mais rígida do Comparador).
     /// </summary>
-    public static bool Confirmar(IWin32Window? dono, ConnectionSettings? conexao, string? banco, string mensagem, string titulo)
+    public static bool Confirmar(IWin32Window? dono, ConnectionSettings? conexao, string? banco, string mensagem, string titulo,
+        bool exigirNome = false)
     {
-        if (conexao?.EhProducao != true)
+        if (!exigirNome && conexao?.EhProducao != true)
         {
             return Perguntar(dono, conexao, banco, mensagem, titulo);
         }
@@ -64,7 +66,7 @@ internal static class ConfirmacaoDestrutiva
             dpi = (int)tela.DpiX;
         }
 
-        var (janela, caixa) = CriarJanelaProducao(conexao.ServerName, banco, mensagem, titulo, dpi, area);
+        var (janela, caixa) = CriarJanelaProducao(conexao?.ServerName, banco, mensagem, titulo, dpi, area);
         using (janela)
         {
             return janela.ShowDialog(dono) == DialogResult.OK && ConfirmacaoBanco.NomeConfere(banco, caixa.Text);

@@ -1643,6 +1643,7 @@ public partial class Menu_Raiz : Form
 
         List<ComparacaoIndiceDto>? resultadoAtual = null;
         Conectar_SQL? conexaoDestinoAtual = null;
+        AmbienteDoComparador? ambienteAtual = null;
         string? bancoOrigemAtual = null;
         string? bancoDestinoAtual = null;
 
@@ -1676,10 +1677,13 @@ public partial class Menu_Raiz : Form
             lblStatus.Text = "Comparando...";
             try
             {
+                var ambiente = await _moduloComparador.LerAmbienteAsync(_conectarSql, conexaoDestino);
                 resultadoAtual = await _moduloComparador.CompararIndicesAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino);
                 bancoOrigemAtual = bancoOrigem;
                 conexaoDestinoAtual = conexaoDestino;
                 bancoDestinoAtual = bancoDestino;
+                ambienteAtual = ambiente;
+                painelOutro.MostrarAviso(ambiente);
 
                 grid.DataSource = resultadoAtual;
                 AplicarCoresLinhas();
@@ -1746,13 +1750,15 @@ public partial class Menu_Raiz : Form
 
         async Task AplicarAsync(bool origemParaDestino, bool apenasSelecionado)
         {
-            if (resultadoAtual is null || conexaoDestinoAtual is null || bancoOrigemAtual is null || bancoDestinoAtual is null)
+            if (resultadoAtual is null || conexaoDestinoAtual is null || bancoOrigemAtual is null || bancoDestinoAtual is null
+                || ambienteAtual is null)
             {
                 return;
             }
 
             // Lidos uma vez, antes da pergunta: o que foi confirmado é o que se aplica.
-            var (bancoOrigem, conexaoDestino, bancoDestino) = (bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual);
+            var (bancoOrigem, conexaoDestino, bancoDestino, ambiente) =
+                (bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual, ambienteAtual);
 
             List<ComparacaoIndiceDto> linhas;
             if (apenasSelecionado)
@@ -1819,7 +1825,7 @@ public partial class Menu_Raiz : Form
             }
 
             var avisos = plano.Avisos.Count == 0 ? string.Empty : "\n\nAtenção:\n• " + string.Join("\n• ", plano.Avisos);
-            if (!ConfirmarAplicacaoComparador(origemParaDestino, conexaoDestino, bancoOrigem, bancoDestino,
+            if (!ConfirmarAplicacaoComparador(origemParaDestino, ambiente, conexaoDestino, bancoOrigem, bancoDestino,
                 $"Confirma aplicar {plano.Aplicaveis.Count} índice(s) no sentido \"{direcaoTexto}\"?\n\n" +
                 "Um índice diferente é recriado (DROP + CREATE) no lado que recebe a aplicação — em " +
                 "tabelas grandes isso pode levar tempo e bloquear acessos durante a recriação." + avisos))
@@ -1930,18 +1936,19 @@ public partial class Menu_Raiz : Form
 
     /// <summary>
     /// Confirmação dos dois comparadores: o cabeçalho é o do lado que recebe a
-    /// aplicação, e é a marca da conexão dele que decide se pede o nome do banco.
+    /// aplicação, e <see cref="AmbienteDoComparador.ExigeNome"/> decide se pede o nome do banco.
     /// </summary>
-    private bool ConfirmarAplicacaoComparador(bool origemParaDestino, Conectar_SQL conexaoDestino,
+    private bool ConfirmarAplicacaoComparador(bool origemParaDestino, AmbienteDoComparador ambiente, Conectar_SQL conexaoDestino,
         string bancoOrigem, string bancoDestino, string mensagem)
     {
+        var atencao = ambiente.Aviso is { } aviso ? $"Atenção: {aviso}\n\n" : string.Empty;
         var (lado, conexao, banco, copiadoDe, fonte, bancoFonte) = origemParaDestino
             ? ("Destino", conexaoDestino, bancoDestino, "Origem", _conectarSql, bancoOrigem)
             : ("Origem", _conectarSql, bancoOrigem, "Destino", conexaoDestino, bancoDestino);
 
         return ConfirmacaoDestrutiva.Confirmar(this, conexao.ConfiguracaoAtual, banco,
-            $"Lado alterado: {lado}. Copiando de: {copiadoDe} — servidor {fonte.ConfiguracaoAtual?.ServerName}, " +
-            $"banco {bancoFonte}.\n\n{mensagem}", "SQL Rocket");
+            $"{atencao}Lado alterado: {lado}. Copiando de: {copiadoDe} — servidor {fonte.ConfiguracaoAtual?.ServerName}, " +
+            $"banco {bancoFonte}.\n\n{mensagem}", "SQL Rocket", exigirNome: ambiente.ExigeNome(origemParaDestino));
     }
 
     /// <summary>
@@ -2083,6 +2090,7 @@ public partial class Menu_Raiz : Form
 
         List<ComparacaoColunaDto>? resultadoAtual = null;
         Conectar_SQL? conexaoDestinoAtual = null;
+        AmbienteDoComparador? ambienteAtual = null;
         string? bancoOrigemAtual = null;
         string? bancoDestinoAtual = null;
 
@@ -2116,10 +2124,13 @@ public partial class Menu_Raiz : Form
             lblStatus.Text = "Comparando...";
             try
             {
+                var ambiente = await _moduloComparador.LerAmbienteAsync(_conectarSql, conexaoDestino);
                 resultadoAtual = await _moduloComparador.CompararBancosAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino);
                 bancoOrigemAtual = bancoOrigem;
                 conexaoDestinoAtual = conexaoDestino;
                 bancoDestinoAtual = bancoDestino;
+                ambienteAtual = ambiente;
+                painelOutro.MostrarAviso(ambiente);
 
                 grid.DataSource = resultadoAtual;
                 AplicarCoresLinhas();
@@ -2188,13 +2199,15 @@ public partial class Menu_Raiz : Form
 
         async Task AplicarAsync(bool origemParaDestino, bool apenasSelecionado)
         {
-            if (resultadoAtual is null || conexaoDestinoAtual is null || bancoOrigemAtual is null || bancoDestinoAtual is null)
+            if (resultadoAtual is null || conexaoDestinoAtual is null || bancoOrigemAtual is null || bancoDestinoAtual is null
+                || ambienteAtual is null)
             {
                 return;
             }
 
             // Lidos uma vez, antes da pergunta: o que foi confirmado é o que se aplica.
-            var (bancoOrigem, conexaoDestino, bancoDestino) = (bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual);
+            var (bancoOrigem, conexaoDestino, bancoDestino, ambiente) =
+                (bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual, ambienteAtual);
             const string UsarTelaDeCollation = "O Aplicar não muda a collation de coluna que já existe; use a tela de Collation.";
 
             List<ComparacaoColunaDto> linhas;
@@ -2271,7 +2284,7 @@ public partial class Menu_Raiz : Form
                 .Take(Maximo).Select(a => $"• {a}"));
             var resto = plano.Aplicaveis.Count > Maximo ? $"\n... e mais {plano.Aplicaveis.Count - Maximo}." : string.Empty;
             var avisos = plano.Avisos.Count == 0 ? string.Empty : "\n\nAtenção:\n• " + string.Join("\n• ", plano.Avisos);
-            if (!ConfirmarAplicacaoComparador(origemParaDestino, conexaoDestino, bancoOrigem, bancoDestino,
+            if (!ConfirmarAplicacaoComparador(origemParaDestino, ambiente, conexaoDestino, bancoOrigem, bancoDestino,
                 $"Confirma aplicar {plano.Aplicaveis.Count} alteração(ões) no sentido \"{direcaoTexto}\"?\n\n{lista}{resto}\n\n" +
                 $"{UsarTelaDeCollation} Em tabelas grandes ou com dados, o comando pode falhar ou levar tempo." + avisos))
             {
