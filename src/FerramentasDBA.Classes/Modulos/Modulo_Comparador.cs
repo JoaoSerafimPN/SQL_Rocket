@@ -80,6 +80,34 @@ public class Modulo_Comparador
         return resultado;
     }
 
+    /// <summary>
+    /// Ambientes dos dois lados e se são o mesmo servidor, segundo o próprio SQL Server
+    /// (o endereço digitado não serve: o mesmo servidor atende por vários).
+    /// Falha de conexão sobe como erro.
+    /// </summary>
+    public async Task<AmbienteDoComparador> LerAmbienteAsync(
+        Conectar_SQL principal, Conectar_SQL destino, CancellationToken ct = default)
+    {
+        var mesmo = ReferenceEquals(principal, destino)
+            ? true
+            : AmbienteDoComparador.Mesmo(
+                await LerNomeDoServidorAsync(principal, ct).ConfigureAwait(false),
+                await LerNomeDoServidorAsync(destino, ct).ConfigureAwait(false));
+
+        return new AmbienteDoComparador(
+            principal.ConfiguracaoAtual?.Classificacao ?? ClassificacaoConexao.NaoInformada,
+            destino.ConfiguracaoAtual?.Classificacao ?? ClassificacaoConexao.NaoInformada,
+            mesmo);
+    }
+
+    private static async Task<string?> LerNomeDoServidorAsync(Conectar_SQL conexao, CancellationToken ct)
+    {
+        await using var aberta = await conexao.AbrirConexaoAsync(ct).ConfigureAwait(false);
+        await using var comando = aberta.CreateCommand();
+        comando.CommandText = "SELECT CAST(SERVERPROPERTY('ServerName') AS nvarchar(128));";
+        return await comando.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+    }
+
     public const string IndicesMudaram = "Os índices mudaram desde a comparação. Compare de novo. Nada foi alterado.";
 
     /// <summary>
