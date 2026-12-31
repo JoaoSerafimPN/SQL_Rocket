@@ -24,9 +24,9 @@ public class ComparadorIndicesTests
     private static AplicacaoComparadorDto Planejar(
         ComparacaoIndiceDto[] linhas, DefinicaoIndice[] origem, DefinicaoIndice[] destino,
         bool origemParaDestino = true, int fillFactor = 0, string local = "PRIMARY",
-        bool particionada = false, bool comprimida = false) =>
+        bool particionada = false, string compressao = "NONE") =>
         Modulo_Comparador.PlanejarIndices(linhas, origem, destino, fillFactor, new[] { "PRIMARY", "FG2" },
-            new[] { ("dbo", "Cmp", local, particionada, comprimida) }, origemParaDestino);
+            new[] { ("dbo", "Cmp", local, particionada, (string?)compressao) }, origemParaDestino);
 
     [Fact]
     public void Diferente_ExcluiERecriaNoLadoAlterado_NosDoisSentidos()
@@ -127,14 +127,14 @@ public class ComparadorIndicesTests
     }
 
     [Theory]
-    [InlineData("CLUSTERED", true, true)]
-    [InlineData("CLUSTERED", false, false)]
-    [InlineData("NONCLUSTERED", true, false)]
-    public void SemCompressaoSoEhEscritaNoClusteredDeTabelaComprimida(string tipo, bool comprimida, bool escreve)
+    [InlineData("CLUSTERED", "PAGE", true)]
+    [InlineData("CLUSTERED", "NONE", false)]
+    [InlineData("NONCLUSTERED", "PAGE", false)]
+    public void SemCompressaoSoEhEscritaNoClusteredDeTabelaComprimida(string tipo, string compressao, bool escreve)
     {
         var a = Indice() with { Tipo = tipo };
 
-        var plano = Planejar(new[] { Linha(a, null) }, new[] { a }, Array.Empty<DefinicaoIndice>(), comprimida: comprimida);
+        var plano = Planejar(new[] { Linha(a, null) }, new[] { a }, Array.Empty<DefinicaoIndice>(), compressao: compressao);
 
         Assert.Equal(
             escreve ? ScriptIndice.MontarRecriacao(a).Replace("\nON ", "\nWITH (DATA_COMPRESSION = NONE)\nON ") : ScriptIndice.MontarRecriacao(a),
@@ -164,4 +164,77 @@ public class ComparadorIndicesTests
     public void IndiceComparavel_DeixaDeFora(string tipo, bool restricao, bool hipotetico) =>
         Assert.False(Modulo_Comparador.IndiceComparavel(
             Indice() with { Tipo = tipo, RestricaoUnica = restricao, Hipotetico = hipotetico }));
+
+    [Theory]
+    // Sem clustered na tabela (heap) e com clustered (recriado): tirar, mudar e passar a comprimir.
+    [InlineData("PAGE", "NONE", false, "tira a compressão", "PAGE → NONE")]
+    [InlineData("PAGE", "NONE", true, "tira a compressão", "PAGE → NONE")]
+    [InlineData("PAGE", "ROW", false, "muda a compressão", "PAGE → ROW")]
+    [InlineData("ROW", "PAGE", true, "muda a compressão", "ROW → PAGE")]
+    [InlineData("NONE", "PAGE", false, "muda a compressão", "NONE → PAGE")]
+    [InlineData("NONE", "ROW", true, "muda a compressão", "NONE → ROW")]
+    public void ClusteredQueMudaACompressaoDaTabela_Avisa(
+        string antes, string depois, bool jaTemClustered, string texto, string mudanca)
+    {
+        var a = Indice() with { Tipo = "CLUSTERED", Compressao = depois };
+        var atual = jaTemClustered ? a with { Compressao = antes } : null;
+        var noAlvo = atual is null ? Array.Empty<DefinicaoIndice>() : new[] { atual };
+
+        var plano = Planejar(new[] { Linha(a, atual) }, new[] { a }, noAlvo, compressao: antes);
+
+        var aviso = Assert.Single(plano.Avisos);
+        Assert.Contains(texto, aviso);
+        Assert.Contains($"dbo.Cmp / IX_A ({mudanca})", aviso);
+    }
+
+    [Theory]
+    [InlineData("CLUSTERED", "PAGE", "PAGE")]
+    [InlineData("CLUSTERED", "NONE", "NONE")]
+    [InlineData("NONCLUSTERED", "PAGE", "NONE")]
+    public void SemMudarACompressaoDaTabela_NaoAvisa(string tipo, string antes, string depois)
+    {
+        var a = Indice() with { Tipo = tipo, Compressao = depois };
+
+        var plano = Planejar(new[] { Linha(a, null) }, new[] { a }, Array.Empty<DefinicaoIndice>(), compressao: antes);
+
+        Assert.Empty(plano.Avisos);
+    }
+
+    [Fact]
+    public void ClusteredRecusado_NaoAvisaDeCompressao()
+    {
+        var a = Indice() with { Tipo = "CLUSTERED", TemDescricao = true };
+
+        var plano = Planejar(new[] { Linha(a, null) }, new[] { a }, Array.Empty<DefinicaoIndice>(), compressao: "PAGE");
+
+        Assert.Single(plano.Recusados);
+        Assert.Empty(plano.Avisos);
+    }
+
+    [Fact]
+    public void VariasTabelas_OAvisoDeCompressaoEUmSo_VemPrimeiro_EContaAsQueNaoCabem()
+    {
+        var indices = Enumerable.Range(1, 8)
+            .Select(n => Indice(tabela: $"T{n}") with { Tipo = "CLUSTERED", Filegroup = "FG2" }).ToArray();
+
+        var plano = Modulo_Comparador.PlanejarIndices(
+            indices.Select(i => Linha(i, null)).ToArray(), indices, Array.Empty<DefinicaoIndice>(), 0,
+            new[] { "PRIMARY", "FG2" },
+            indices.Select(i => ("dbo", i.Tabela, "PRIMARY", false, (string?)"PAGE")).ToArray(), origemParaDestino: true);
+
+        Assert.StartsWith("Aplicar o clustered tira a compressão da tabela inteira", plano.Avisos[0]);
+        Assert.Contains("em 8 tabela(s)", plano.Avisos[0]);
+        Assert.EndsWith("e mais 3.", plano.Avisos[0]);
+        Assert.Equal(9, plano.Avisos.Count);
+    }
+
+    [Theory]
+    [InlineData("L", "L", true)]
+    [InlineData("L", "M", false)]
+    public void SoEIgualAoConfirmadoComOMesmoLoteEOsMesmosAvisos(string lote, string aviso, bool igual)
+    {
+        static AplicacaoComparadorDto Plano(string l, string a) => new() { Lote = l, Avisos = new[] { a } };
+
+        Assert.Equal(igual, Modulo_Comparador.IgualAoConfirmado(Plano("L", "L"), Plano(lote, aviso)));
+    }
 }

@@ -110,12 +110,12 @@ public class Modulo_Comparador
         // tira a partição, e sem DATA_COMPRESSION ele herda a compressão dela.
         var locais = (await Modulo_Indices.LerLinhasAsync(alvo,
                 "SELECT OBJECT_SCHEMA_NAME(I.object_id) AS esquema_, OBJECT_NAME(I.object_id) AS tabela_, D.name AS espaco_, D.type AS tipo_espaco_, " +
-                "CASE WHEN EXISTS (SELECT 1 FROM sys.partitions AS P WHERE P.object_id = I.object_id AND P.index_id = I.index_id " +
-                "AND P.data_compression <> 0) THEN 1 ELSE 0 END AS comprimida_ " +
+                "(SELECT TOP (1) P.data_compression_desc FROM sys.partitions AS P WHERE P.object_id = I.object_id " +
+                "AND P.index_id = I.index_id ORDER BY P.data_compression DESC) AS compressao_ " +
                 "FROM sys.indexes AS I JOIN sys.data_spaces AS D ON D.data_space_id = I.data_space_id " +
                 "JOIN sys.tables AS T ON T.object_id = I.object_id WHERE I.index_id IN (0, 1);", ct))
             .Select(l => ((string)l["esquema_"]!, (string)l["tabela_"]!, (string)l["espaco_"]!,
-                ((string)l["tipo_espaco_"]!).Trim() == "PS", Convert.ToInt32(l["comprimida_"]) == 1)).ToList();
+                ((string)l["tipo_espaco_"]!).Trim() == "PS", (string?)l["compressao_"])).ToList();
 
         return PlanejarIndices(linhas, indicesOrigem, indicesDestino, fillFactorPadrao, espacos, locais, origemParaDestino);
     }
@@ -125,7 +125,7 @@ public class Modulo_Comparador
     /// TODOS os índices de cada banco, inclusive chaves e restrições.
     /// </summary>
     /// <param name="fillFactorPadraoAlvo">Padrão do servidor alterado, para o índice com fill factor 0.</param>
-    /// <param name="locaisAlvo">Onde cada tabela do lado alterado está, se é particionada e se está comprimida.</param>
+    /// <param name="locaisAlvo">Onde cada tabela do lado alterado está, se é particionada e a compressão atual dela.</param>
     /// <remarks>
     /// "Aplicar" nunca exclui um índice sem ter a definição para recriá-lo no
     /// lugar: o que só existe no lado alterado é apenas contado.
@@ -136,7 +136,7 @@ public class Modulo_Comparador
         IReadOnlyList<DefinicaoIndice> indicesDestino,
         int fillFactorPadraoAlvo,
         IReadOnlyCollection<string> espacosAlvo,
-        IReadOnlyList<(string Esquema, string Tabela, string Espaco, bool Particionada, bool Comprimida)> locaisAlvo,
+        IReadOnlyList<(string Esquema, string Tabela, string Espaco, bool Particionada, string? Compressao)> locaisAlvo,
         bool origemParaDestino)
     {
         var origem = MapaDeIndices(indicesOrigem, "de origem");
@@ -154,6 +154,8 @@ public class Modulo_Comparador
         var recusados = new List<ItemRecusadoDto>();
         var avisos = new List<string>();
         var soNoAlvo = 0;
+        var tiramCompressao = new List<string>();
+        var mudamCompressao = new List<string>();
 
         foreach (var linha in linhas)
         {
@@ -199,12 +201,33 @@ public class Modulo_Comparador
             }
 
             var novo = fonte with { FillFactor = ScriptIndice.FillFactorEfetivo(fonte.FillFactor, fillFactorPadraoAlvo) };
-            if (fonte.EhClustered && local.Comprimida && Mesmo(fonte.Compressao!, "NONE"))
+            // A compressão do clustered é a da tabela inteira: vale para heap e para clustered recriado.
+            if (fonte.EhClustered && local.Compressao is { } antes && !Mesmo(antes, fonte.Compressao!))
             {
-                escreverSemCompressao.Add(novo);
+                var semCompressao = Mesmo(fonte.Compressao!, "NONE");
+                (semCompressao ? tiramCompressao : mudamCompressao)
+                    .Add($"{item} ({antes} → {fonte.Compressao!.ToUpperInvariant()})");
+                if (semCompressao)
+                {
+                    escreverSemCompressao.Add(novo);
+                }
             }
 
             aplicaveis.Add((novo, atual));
+        }
+
+        // No começo da lista e um aviso por caso, para não sumir no meio dos outros.
+        static string Nomes(List<string> itens) =>
+            $"em {itens.Count} tabela(s): {string.Join(", ", itens.Take(5))}" +
+            (itens.Count > 5 ? $" e mais {itens.Count - 5}." : ".");
+        if (mudamCompressao.Count > 0)
+        {
+            avisos.Insert(0, $"Aplicar o clustered muda a compressão da tabela inteira, {Nomes(mudamCompressao)}");
+        }
+        if (tiramCompressao.Count > 0)
+        {
+            avisos.Insert(0, "Aplicar o clustered tira a compressão da tabela inteira, que passa a ocupar mais espaço, " +
+                Nomes(tiramCompressao));
         }
 
         // Todas as exclusões antes (clustered por último) e depois as criações (clustered primeiro),
@@ -249,11 +272,17 @@ public class Modulo_Comparador
             confirmado, atual, IndicesMudaram, ct);
     }
 
+    /// <summary>
+    /// Os avisos entram: a compressão da tabela pode mudar durante a pergunta sem mudar o lote.
+    /// </summary>
+    public static bool IgualAoConfirmado(AplicacaoComparadorDto confirmado, AplicacaoComparadorDto atual) =>
+        confirmado.Lote == atual.Lote && confirmado.Avisos.SequenceEqual(atual.Avisos);
+
     private static async Task ConferirEExecutarAsync(
         Conectar_SQL conexaoAlvo, string bancoAlvo, AplicacaoComparadorDto confirmado, AplicacaoComparadorDto atual,
         string mensagemSeMudou, CancellationToken ct)
     {
-        if (confirmado.Lote != atual.Lote)
+        if (!IgualAoConfirmado(confirmado, atual))
         {
             throw new InvalidOperationException(mensagemSeMudou);
         }

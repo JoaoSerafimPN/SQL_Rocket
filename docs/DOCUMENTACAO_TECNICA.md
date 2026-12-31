@@ -287,7 +287,7 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   - Comparador de Banco de dados: a dimensão do tipo `vector` (SQL Server 2025 e Azure SQL) não é comparada, e criar uma coluna dessas dá erro.
   - Dicas: depois de trocar de tela com o foco ainda na grade de resultado, a dica do teclado pode não abrir ao voltar. A do mouse abre.
   - Comparador de Índices: índice clustered não é aplicado em tabela que é particionada no lado alterado; é recusado, com o motivo.
-  - Comparador de Índices: aplicar um clustered sem compressão numa tabela comprimida tira a compressão da tabela inteira, que passa a ocupar mais espaço. A pergunta não avisa.
+  - Comparador de Índices: aplicar um clustered leva a compressão dele para a tabela inteira. A pergunta avisa quando isso tira ou muda a compressão, e cita até cinco tabelas de cada caso.
   - Confirmação em Produção: a janela não rola. Com muitos itens e o Windows em 125% ou 150%, os botões podem ficar fora da tela. Esc cancela; aplique menos itens por vez.
   - As faixas de partição não são comparadas.
   - Tabela que não existe no lado alterado, ou opção que a versão dele não conhece, é recusada pelo SQL Server, e a transação inteira volta.
