@@ -361,5 +361,28 @@ public class ScriptIndiceTests
         string tabela, string indice, bool semRecalculo, string alvo, string valor) =>
         Assert.Equal(
             $"ALTER INDEX {alvo} REBUILD PARTITION = ALL WITH (STATISTICS_NORECOMPUTE = {valor}, ONLINE = OFF, SORT_IN_TEMPDB = OFF);",
-            ScriptIndice.MontarRebuild(tabela, indice, semRecalculo));
+            ScriptIndice.MontarRebuild(tabela, indice, 2, semRecalculo));
+
+    [Theory]
+    // 1 clustered e 2 nonclustered: sem o valor, recusa.
+    [InlineData(1, true, " WITH (STATISTICS_NORECOMPUTE = ON, ONLINE = OFF, SORT_IN_TEMPDB = OFF);")]
+    [InlineData(1, null, null)]
+    [InlineData(2, false, " WITH (STATISTICS_NORECOMPUTE = OFF, ONLINE = OFF, SORT_IN_TEMPDB = OFF);")]
+    [InlineData(2, null, null)]
+    // 3 XML e 4 espacial.
+    [InlineData(3, true, " WITH (STATISTICS_NORECOMPUTE = ON, ONLINE = OFF, SORT_IN_TEMPDB = OFF);")]
+    [InlineData(3, null, " WITH (ONLINE = OFF, SORT_IN_TEMPDB = OFF);")]
+    [InlineData(4, false, " WITH (STATISTICS_NORECOMPUTE = OFF, ONLINE = OFF, SORT_IN_TEMPDB = OFF);")]
+    [InlineData(4, null, " WITH (ONLINE = OFF, SORT_IN_TEMPDB = OFF);")]
+    // 5 e 6 columnstore: sem opções, com ou sem valor.
+    [InlineData(5, true, ";")]
+    [InlineData(5, null, ";")]
+    [InlineData(6, false, ";")]
+    [InlineData(6, null, ";")]
+    // Outro tipo sem o valor (7, hash): recusa.
+    [InlineData(7, null, null)]
+    public void Rebuild_DependeDoTipoDoIndice(int tipo, bool? semRecalculo, string? fim) =>
+        Assert.Equal(
+            fim is null ? null : "ALTER INDEX [IX_A] ON [dbo].[Cmp] REBUILD PARTITION = ALL" + fim,
+            ScriptIndice.MontarRebuild("dbo.Cmp", "IX_A", tipo, semRecalculo));
 }

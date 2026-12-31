@@ -126,33 +126,33 @@ public class Modulo_Indices
     /// sem repetir todas as opções dela: PAD_INDEX e os dois bloqueios ficam
     /// gravados no índice e o Rebuild os mantém quando não são citados; o
     /// STATISTICS_NORECOMPUTE poderia voltar a OFF, então é lido antes e repetido.
-    /// Ver <see cref="ScriptIndice.MontarRebuild"/>.
+    /// O comando depende do tipo do índice: ver <see cref="ScriptIndice.MontarRebuild"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Não foi possível ler o valor: o Rebuild não é feito.</exception>
+    /// <exception cref="InvalidOperationException">Índice não lido, ou índice comum sem o valor: o Rebuild não é feito.</exception>
     public async Task ReconstruirIndiceAsync(string nomeTabela, string nomeIndice, string? nomeBanco = null, IProgress<string>? mensagens = null, CancellationToken ct = default)
     {
         await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
         MudarBancoSeInformado(conexao, nomeBanco);
 
-        var semRecalculo = await LerSemRecalculoAsync(conexao, nomeTabela, nomeIndice, ct);
+        var script = await MontarRebuildAsync(conexao, nomeTabela, nomeIndice, ct);
 
         mensagens?.Report($"Reconstruindo (REBUILD) o índice \"{nomeIndice}\"...");
         await using var comando = conexao.CreateCommand();
-        comando.CommandText = ScriptIndice.MontarRebuild(nomeTabela, nomeIndice, semRecalculo);
+        comando.CommandText = script;
         comando.CommandTimeout = 0;
         await comando.ExecuteNonQueryAsync(ct);
         mensagens?.Report($"Índice \"{nomeIndice}\" reconstruído com sucesso.");
     }
 
-    private static async Task<bool> LerSemRecalculoAsync(SqlConnection conexao, string nomeTabela, string nomeIndice, CancellationToken ct)
+    private static async Task<string> MontarRebuildAsync(SqlConnection conexao, string nomeTabela, string nomeIndice, CancellationToken ct)
     {
         var falha = $"Não foi possível ler STATISTICS_NORECOMPUTE do índice \"{nomeIndice}\". O Rebuild dele não foi feito.";
         List<Dictionary<string, object?>> linhas;
         try
         {
             linhas = await LerLinhasAsync(conexao,
-                "SELECT S.no_recompute FROM sys.stats AS S " +
-                "JOIN sys.indexes AS I ON I.object_id = S.object_id AND I.index_id = S.stats_id " +
+                "SELECT I.type, S.no_recompute FROM sys.indexes AS I " +
+                "LEFT JOIN sys.stats AS S ON S.object_id = I.object_id AND S.stats_id = I.index_id " +
                 "WHERE I.object_id = OBJECT_ID(@tabela) AND I.name = @indice;",
                 ct, ("@tabela", IdentificadorSql.Qualificar(nomeTabela)), ("@indice", nomeIndice));
         }
@@ -161,9 +161,9 @@ public class Modulo_Indices
             throw new InvalidOperationException($"{falha} {ex.Message}", ex);
         }
 
-        return linhas.SingleOrDefault()?["no_recompute"] is bool valor
-            ? valor
-            : throw new InvalidOperationException(falha);
+        var linha = linhas.SingleOrDefault() ?? throw new InvalidOperationException(falha);
+        return ScriptIndice.MontarRebuild(nomeTabela, nomeIndice, Convert.ToInt32(linha["type"]), linha["no_recompute"] as bool?)
+            ?? throw new InvalidOperationException(falha);
     }
 
     /// <summary>

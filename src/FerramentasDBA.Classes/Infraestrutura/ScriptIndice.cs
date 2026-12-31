@@ -240,12 +240,33 @@ public static class ScriptIndice
     /// <summary>
     /// Único lugar com REBUILD. PAD_INDEX, ALLOW_ROW_LOCKS e ALLOW_PAGE_LOCKS não
     /// são citados, e o índice mantém os que tem. ONLINE e SORT_IN_TEMPDB não são
-    /// gravados no índice.
+    /// gravados no índice. Columnstore não recebe opção nenhuma.
     /// </summary>
-    /// <param name="semRecalculo">O STATISTICS_NORECOMPUTE lido do índice, repetido aqui.</param>
-    public static string MontarRebuild(string tabela, string indice, bool semRecalculo) =>
-        $"ALTER INDEX {Nome(indice)} ON {IdentificadorSql.Qualificar(tabela)} REBUILD PARTITION = ALL WITH " +
-        $"(STATISTICS_NORECOMPUTE = {(semRecalculo ? "ON" : "OFF")}, ONLINE = OFF, SORT_IN_TEMPDB = OFF);";
+    /// <param name="tipo">sys.indexes.type: 3 XML, 4 espacial, 5 e 6 columnstore.</param>
+    /// <param name="semRecalculo">
+    /// O STATISTICS_NORECOMPUTE lido do índice, repetido aqui. Nulo: não há linha em sys.stats.
+    /// </param>
+    /// <returns>Nulo quando o Rebuild deve ser recusado: índice comum sem o valor lido.</returns>
+    public static string? MontarRebuild(string tabela, string indice, int tipo, bool? semRecalculo)
+    {
+        var comando = $"ALTER INDEX {Nome(indice)} ON {IdentificadorSql.Qualificar(tabela)} REBUILD PARTITION = ALL";
+        var opcoes = "ONLINE = OFF, SORT_IN_TEMPDB = OFF";
+        if (tipo is 5 or 6)
+        {
+            return comando + ";";
+        }
+
+        if (semRecalculo is { } valor)
+        {
+            opcoes = $"STATISTICS_NORECOMPUTE = {(valor ? "ON" : "OFF")}, {opcoes}";
+        }
+        else if (tipo is not (3 or 4))
+        {
+            return null;
+        }
+
+        return $"{comando} WITH ({opcoes});";
+    }
 
     public static string MontarExclusao(DefinicaoIndice def) => def.EhRestricao
         ? $"ALTER TABLE {Tabela(def)} DROP CONSTRAINT {Nome(def.Nome)};"
