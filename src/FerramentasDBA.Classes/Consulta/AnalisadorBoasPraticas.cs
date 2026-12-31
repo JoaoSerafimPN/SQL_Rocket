@@ -121,6 +121,15 @@ public static class AnalisadorBoasPraticas
         LerComandos(script).Comandos.Any(c => c.Tipo is "CREATE" or "ALTER" or "DROP" || (c.Tipo == "SELECT" && c.Tem("INTO")));
 
     /// <summary>
+    /// O script cria, altera, exclui ou restaura um banco inteiro. Só vê o que
+    /// está escrito: um DROP dentro de EXEC ou de procedure não aparece.
+    /// </summary>
+    public static bool MexeEmBancos(string script) =>
+        LerComandos(script).Comandos.Any(c =>
+            (c.Tipo is "CREATE" or "ALTER" or "DROP" && c.Em(1).Eh("DATABASE")) ||
+            (c.Tipo == "RESTORE" && c.Em(1).EhUmaDe("DATABASE", "LOG")));
+
+    /// <summary>
     /// Verdadeiro quando o lote é um único SELECT. Só nesse caso o editor pode
     /// parar de ler no limite de linhas e cancelar o resto: com mais comandos,
     /// cancelar impediria os seguintes de rodar.

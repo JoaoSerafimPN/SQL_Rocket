@@ -320,4 +320,21 @@ public class ConsultaBoasPraticasTests
     {
         Assert.Equal(esperado, AnalisadorBoasPraticas.EhApenasUmSelect(sql));
     }
+
+    [Theory]
+    [InlineData("CREATE DATABASE Vendas", true)]
+    [InlineData("drop database if exists [Vendas];", true)]
+    [InlineData("ALTER DATABASE Vendas SET SINGLE_USER WITH ROLLBACK IMMEDIATE", true)]
+    [InlineData("RESTORE DATABASE Vendas FROM DISK = 'v.bak'", true)]
+    [InlineData("RESTORE LOG Vendas FROM DISK = 'v.trn'", true)]
+    [InlineData("SELECT 1\nGO\nDROP DATABASE Vendas", true)]
+    [InlineData("IF DB_ID('Vendas') IS NOT NULL DROP DATABASE Vendas", true)]
+    [InlineData("CREATE TABLE dbo.T (Id int)", false)]
+    [InlineData("RESTORE FILELISTONLY FROM DISK = 'v.bak'", false)]
+    [InlineData("BACKUP DATABASE Vendas TO DISK = 'v.bak'", false)]
+    [InlineData("-- DROP DATABASE Vendas\nSELECT 'DROP DATABASE Vendas'", false)]
+    public void MexeEmBancos_SoQuandoUmBancoInteiroMuda(string sql, bool esperado)
+    {
+        Assert.Equal(esperado, AnalisadorBoasPraticas.MexeEmBancos(sql));
+    }
 }
