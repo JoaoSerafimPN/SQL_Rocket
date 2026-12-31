@@ -33,6 +33,13 @@ public class ModuloAdminTests
     }
 
     [Theory]
+    [InlineData("DOMINIO\\ana", null, "ana")]
+    [InlineData("ana", "  ", "ana")]
+    [InlineData("DOMINIO\\ana", " app ", "app")]
+    public void NomeUsuarioFinal_NuncaLevaODominioDoLogin(string login, string? informado, string esperado) =>
+        Assert.Equal(esperado, Modulo_Admin.NomeUsuarioFinal(login, informado));
+
+    [Theory]
     [InlineData("EXPRESS EDITION (64-BIT)")]
     [InlineData("express edition (64-bit)")]
     public void SuportaCompressaoDeBackup_IgnoraMaiusculasEMinusculas(string edicao)

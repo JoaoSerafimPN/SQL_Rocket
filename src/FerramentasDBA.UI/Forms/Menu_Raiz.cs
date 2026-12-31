@@ -5674,10 +5674,9 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
-            var confirmacao = MessageBox.Show(this,
+            if (!ConfirmacaoDestrutiva.Perguntar(this, _conectarSql.ConfiguracaoAtual, null,
                 $"Confirma a criação do login \"{nomeLogin}\" ({(radioSql.Checked ? "SQL Server Authentication" : "Windows Authentication")})?",
-                "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (confirmacao != DialogResult.Yes)
+                "SQL Rocket"))
             {
                 return;
             }
@@ -5866,11 +5865,19 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
+            // Lido uma vez só: o que foi confirmado é o que será criado.
+            var nomeUsuario = Modulo_Admin.NomeUsuarioFinal(login.Nome, txtNomeUsuario.Text);
+            if (!ConfirmacaoDestrutiva.Perguntar(this, _conectarSql.ConfiguracaoAtual, banco,
+                $"Confirma a criação do usuário \"{nomeUsuario}\" para o login \"{login.Nome}\"?", "SQL Rocket"))
+            {
+                return;
+            }
+
             btnCriar.Enabled = false;
             Cursor = Cursors.WaitCursor;
             try
             {
-                await _moduloAdmin.CriarUsuarioBancoAsync(banco, login.Nome, txtNomeUsuario.Text);
+                await _moduloAdmin.CriarUsuarioBancoAsync(banco, login.Nome, nomeUsuario);
                 lblStatus.Text = $"Usuário criado no banco \"{banco}\" com sucesso em {DateTime.Now:HH:mm:ss}.";
                 txtNomeUsuario.Text = string.Empty;
                 await CarregarUsuariosAsync();
@@ -5898,13 +5905,12 @@ public partial class Menu_Raiz : Form
         btnAtualizarUsuarios.Dock = DockStyle.Right;
         btnAtualizarUsuarios.Click += async (_, _) =>
         {
-            var bancoAnterior = cmbBanco.SelectedItem as string;
-            var loginAnterior = cmbLogin.SelectedItem as LoginDto;
-
             btnAtualizarUsuarios.Enabled = false;
             try
             {
                 var bancos = await _moduloAdmin.ObterBancosDadosAsync();
+                // Lido depois da espera: a escolha pode ter mudado enquanto a lista era buscada.
+                var bancoAnterior = cmbBanco.SelectedItem as string;
                 cmbBanco.Items.Clear();
                 cmbBanco.Items.AddRange(bancos.ToArray());
                 cmbBanco.SelectedItem = SelecaoDeBanco.AposAtualizar(bancoAnterior, bancos);
@@ -5916,17 +5922,11 @@ public partial class Menu_Raiz : Form
                 }
 
                 var logins = await _moduloAdmin.ObterLoginsAsync();
+                var loginAnterior = (cmbLogin.SelectedItem as LoginDto)?.Nome;
                 cmbLogin.Items.Clear();
                 cmbLogin.Items.AddRange(logins.Cast<object>().ToArray());
-                var loginCorrespondente = loginAnterior != null ? logins.FirstOrDefault(l => l.Nome == loginAnterior.Nome) : null;
-                if (loginCorrespondente != null)
-                {
-                    cmbLogin.SelectedItem = loginCorrespondente;
-                }
-                else if (cmbLogin.Items.Count > 0)
-                {
-                    cmbLogin.SelectedIndex = 0;
-                }
+                // Login que sumiu fica sem seleção, nunca outro no lugar dele.
+                cmbLogin.SelectedItem = logins.FirstOrDefault(l => l.Nome == loginAnterior);
 
                 await CarregarUsuariosAsync();
                 if (sumiu)

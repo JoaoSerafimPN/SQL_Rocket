@@ -1824,6 +1824,15 @@ public class Modulo_Admin
     }
 
     /// <summary>
+    /// Nome que o usuário terá no banco: o informado ou, em branco, o do login
+    /// sem o prefixo "DOMINIO\".
+    /// </summary>
+    public static string NomeUsuarioFinal(string nomeLogin, string? nomeUsuario) =>
+        string.IsNullOrWhiteSpace(nomeUsuario)
+            ? nomeLogin[(nomeLogin.LastIndexOf('\\') + 1)..]
+            : nomeUsuario.Trim();
+
+    /// <summary>
     /// Cria um usuário no banco de dados informado, vinculado a um login
     /// já existente no servidor (CREATE USER ... FOR LOGIN ...). Se
     /// <paramref name="nomeUsuario"/> vier em branco, usa o próprio nome
@@ -1841,9 +1850,7 @@ public class Modulo_Admin
             throw new ArgumentException("Selecione o login.", nameof(nomeLogin));
         }
 
-        var usuarioFinal = string.IsNullOrWhiteSpace(nomeUsuario)
-            ? nomeLogin[(nomeLogin.LastIndexOf('\\') + 1)..]
-            : nomeUsuario.Trim();
+        var usuarioFinal = NomeUsuarioFinal(nomeLogin, nomeUsuario);
 
         await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
         MudarBancoSeInformado(conexao, nomeBanco);
