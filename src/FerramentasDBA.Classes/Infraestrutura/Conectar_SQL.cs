@@ -190,4 +190,14 @@ public class Conectar_SQL
             throw new InvalidOperationException($"Falha ao abrir conexão com o SQL Server: {ex.Message}", ex);
         }
     }
+
+    /// <summary>
+    /// Nome do banco em que a conexão entra quando nenhum é informado (o da tela
+    /// de login ou o padrão do login no servidor).
+    /// </summary>
+    public async Task<string> ObterBancoDaConexaoAsync(CancellationToken ct = default)
+    {
+        await using var conexao = await AbrirConexaoAsync(ct).ConfigureAwait(false);
+        return conexao.Database;
+    }
 }

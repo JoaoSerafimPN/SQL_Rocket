@@ -1854,6 +1854,28 @@ public class Modulo_Admin
     }
 
     /// <summary>
+    /// Destaque da confirmação quando o login vai ficar com o controle do
+    /// servidor (papel sysadmin ou permissão CONTROL SERVER marcados na tela);
+    /// nulo se nenhum dos dois estiver marcado. "Continuará" também avisa: o
+    /// papel pode ter sido tirado depois do carregamento, e aplicar o devolveria.
+    /// </summary>
+    public static string? AvisoSysadmin(string login, IEnumerable<PapelDto> papeis,
+        IEnumerable<PermissaoDto> permissoes, bool eraSysadmin, bool tinhaControlServer)
+    {
+        var avisos = new List<string>();
+        if (papeis.Any(p => p.Nome == "sysadmin" && p.Membro))
+        {
+            avisos.Add($"O login \"{login}\" {(eraSysadmin ? "CONTINUARÁ" : "PASSARÁ A SER")} sysadmin: controle total do servidor.");
+        }
+        if (permissoes.Any(p => p.Nome == "CONTROL SERVER" && p.Estado == true))
+        {
+            avisos.Add($"O login \"{login}\" {(tinhaControlServer ? "CONTINUARÁ com" : "PASSARÁ A TER")} CONTROL SERVER (equivalente a sysadmin).");
+        }
+
+        return avisos.Count == 0 ? null : string.Join("\n", avisos);
+    }
+
+    /// <summary>
     /// Monta a grade de papéis fixos de SERVIDOR
     /// (<see cref="PapeisServidorFixos"/>) para o login informado, com a
     /// situação atual de cada um (IS_SRVROLEMEMBER) — usado pela aba
