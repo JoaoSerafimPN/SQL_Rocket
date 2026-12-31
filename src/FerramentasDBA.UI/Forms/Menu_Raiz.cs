@@ -244,7 +244,33 @@ public partial class Menu_Raiz : Form
         InitializeComponent();
         MontarMenuLateral();
         MostrarBoasVindas();
+        MostrarFaixaProducao();
         FormClosing += Menu_Raiz_FormClosing;
+    }
+
+    /// <summary>
+    /// Faixa vermelha no topo quando a conexão está marcada como Produção. Tem de
+    /// ser o ÚLTIMO controle adicionado ao formulário: é o que faz o Dock = Top
+    /// ocupar a largura toda, acima do menu lateral.
+    /// </summary>
+    private void MostrarFaixaProducao()
+    {
+        if (_conectarSql.ConfiguracaoAtual is not { EhProducao: true } conexao)
+        {
+            return;
+        }
+
+        Controls.Add(new Label
+        {
+            Text = $"PRODUÇÃO — servidor {conexao.ServerName}",
+            Dock = DockStyle.Top,
+            Height = 28,
+            BackColor = Color.FromArgb(200, 40, 40),
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleCenter,
+            UseMnemonic = false
+        });
     }
 
     /// <summary>

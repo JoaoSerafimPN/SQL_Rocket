@@ -129,7 +129,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Dependência: 1.
   - Aceite: compila; só devolve verdadeiro por "Sim" ou por "Executar" com o nome certo.
 
-- [ ] **4. `[sonnet]` Faixa vermelha na janela principal**
+- [x] **4. `[sonnet]` Faixa vermelha na janela principal**
   - Se `ConfiguracaoAtual.EhProducao`, acrescentar um `Label` com `Dock = Top`, cerca de 28 px, fundo vermelho e texto
     branco em negrito: "PRODUÇÃO — servidor X". Criar no construtor, depois de `InitializeComponent`.
   - Precisa ser o **último** controle adicionado ao formulário, para ocupar a largura toda, acima do menu lateral.
