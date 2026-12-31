@@ -331,6 +331,12 @@ Opcional:
 - [ ] **R5. `[sonnet]` Banco escrito no `FROM` quando o alvo é um apelido** (M1). Se o alvo tem uma parte só e é apelido de
   `banco.schema.tabela` no `FROM`, usar esse banco. Mesmos arquivos da R1. Dependência: R4, ou R3 se a R4 não for feita.
 
+- [x] **R6. `[sonnet]` `USE` que falha interrompe o script** (pedido do João, causa do G4)
+  - Erro 911, 916 ou 40508 (Azure SQL) num lote com `USE`: os lotes seguintes e as repetições do `GO n` não rodam, em qualquer
+    ambiente, e a aba Mensagens explica. A decisão fica em `SessaoConsulta.UseFalhou` e `SessaoConsulta.PercorrerLotes`.
+  - Arquivos: `Consulta/SessaoConsulta.cs`, `Consulta/ExplicadorErroSql.cs`, `ConsultaUseTests.cs`, `AbaConsulta.cs` e este plano.
+  - Limite: os comandos do **mesmo lote** do `USE` dependem do servidor; o programa não consegue interrompê-los.
+
 Depois das correções: tarefa 10, incluindo em §8.4 os limites que restarem (`EXEC`, procedure, apelido e, se for o caso, `USE`).
 
 ### Acréscimos ao teste manual
@@ -339,5 +345,16 @@ Mesmo banco de teste e conexão marcada como "Produção" da seção 5:
 
 13. `SET NOCOUNT ON`, quebra de linha, `DELETE FROM dbo.TabelaDeTeste`: pede o nome (R1).
 14. `RESTORE DATABASE @banco FROM DISK = 'x'`: recusa e pede para escrever o nome (R3).
-15. `USE BancoQueNaoExiste` + `GO` + `DELETE FROM dbo.TabelaDeTeste`: pede também o banco da aba; cancele nele e nada roda (R4).
+15. `USE BancoQueNaoExiste` + `GO` + `DELETE FROM dbo.TabelaDeTeste`: pede o banco da aba e "BancoQueNaoExiste" (R4); cancele
+    e nada roda. Execute de novo confirmando os dois: aparecem o erro 911 e "Script interrompido", e a tabela continua com as
+    mesmas linhas (R6).
 16. Veja a tela de login e a janela de confirmação na escala do Windows que você usa (125% ou 150%): nada cortado.
+
+Para a R6, em "Homologação" (vale em qualquer ambiente), numa tabela de teste:
+
+17. Tudo num lote só, sem `GO`: `USE BancoQueNaoExiste; DELETE FROM dbo.TabelaDeTeste`. Responda Sim e confira que a tabela
+    continua com as linhas (aqui quem interrompe é o servidor).
+18. Marque "Executar em transação" e rode `UPDATE dbo.TabelaDeTeste SET Coluna = Coluna WHERE 1 = 1` + `GO` +
+    `USE BancoQueNaoExiste` + `GO 3` + `DELETE FROM dbo.TabelaDeTeste`: um erro 911 só, a mensagem "Script interrompido",
+    nada apagado e a faixa de transação aberta. Clique em Desfazer.
+19. Se tiver Azure SQL: `USE OutroBanco` + `GO` + `SELECT 1` dá o erro 40508, "Script interrompido" e nenhum resultado.

@@ -274,10 +274,49 @@ public sealed class SessaoConsulta : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// O erro mostra que um USE do lote não trocou o banco: 911 (não existe),
+    /// 916 (sem acesso) ou 40508 (Azure SQL não troca de banco com USE). Os
+    /// mesmos números sem USE no lote (ex.: BACKUP de banco inexistente) não contam.
+    /// </summary>
+    public static bool UseFalhou(int numeroErro, string lote) =>
+        numeroErro is 911 or 916 or 40508 && LeitorTSql.LerTokens(lote).Any(t => t.Eh("USE"));
+
+    /// <summary>
+    /// Roda os lotes em ordem, cada um tantas vezes quanto o "GO n" pedir.
+    /// <paramref name="executar"/> devolve os números dos erros daquela execução,
+    /// ou null para parar. Quando um USE falha, nada mais roda, para nenhum
+    /// comando cair no banco errado; devolve o número do erro nesse caso.
+    /// </summary>
+    public static int? PercorrerLotes(IReadOnlyList<LoteSql> lotes, Func<LoteSql, IReadOnlyList<int>?> executar)
+    {
+        foreach (var lote in lotes)
+        {
+            for (var vez = 0; vez < lote.Repeticoes; vez++)
+            {
+                if (executar(lote) is not { } erros)
+                {
+                    return null;
+                }
+
+                foreach (var numero in erros)
+                {
+                    if (UseFalhou(numero, lote.Texto))
+                    {
+                        return numero;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
     private static void ExecutarLotes(SqlConnection conexao, List<LoteSql> lotes, OpcoesConsulta opcoes,
         bool somentePlano, ResultadoConsultaDto resultado, CancellationToken ct)
     {
         var linhaDoLote = 1;
+        var errosDoLote = new List<int>();
 
         void AoReceberMensagem(object _, SqlInfoMessageEventArgs e)
         {
@@ -285,6 +324,7 @@ public sealed class SessaoConsulta : IAsyncDisposable
             // chegam por aqui, e o lote segue como no SSMS.
             foreach (SqlError erro in e.Errors)
             {
+                errosDoLote.Add(erro.Number);
                 AdicionarMensagem(resultado, erro, linhaDoLote);
             }
         }
@@ -323,32 +363,43 @@ public sealed class SessaoConsulta : IAsyncDisposable
                 }
             }
 
-            foreach (var lote in lotes)
+            var useFalho = PercorrerLotes(lotes, lote =>
             {
                 linhaDoLote = lote.LinhaInicial;
-                for (var vez = 0; vez < lote.Repeticoes; vez++)
+                errosDoLote.Clear();
+                ct.ThrowIfCancellationRequested();
+                try
                 {
-                    ct.ThrowIfCancellationRequested();
-                    try
-                    {
-                        ExecutarLote(conexao, lote, opcoes, resultado, ct);
-                    }
-                    catch (SqlException ex) when (!ct.IsCancellationRequested)
-                    {
-                        foreach (SqlError erro in ex.Errors)
-                        {
-                            AdicionarMensagem(resultado, erro, linhaDoLote);
-                        }
-
-                        // Só chegam aqui falhas graves ou tempo esgotado.
-                        // Os lotes seguintes podem depender deste: para tudo.
-                        return;
-                    }
-                    catch (Exception) when (ct.IsCancellationRequested)
-                    {
-                        throw new OperationCanceledException(ct);
-                    }
+                    ExecutarLote(conexao, lote, opcoes, resultado, ct);
                 }
+                catch (SqlException ex) when (!ct.IsCancellationRequested)
+                {
+                    foreach (SqlError erro in ex.Errors)
+                    {
+                        AdicionarMensagem(resultado, erro, linhaDoLote);
+                    }
+
+                    // Só chegam aqui falhas graves ou tempo esgotado.
+                    // Os lotes seguintes podem depender deste: para tudo.
+                    return null;
+                }
+                catch (Exception) when (ct.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(ct);
+                }
+
+                return errosDoLote;
+            });
+
+            if (useFalho is { } numero)
+            {
+                resultado.Mensagens.Add(new MensagemConsultaDto
+                {
+                    EhErro = true,
+                    Texto = $"Script interrompido: o USE falhou (erro {numero}) e o banco não foi trocado. " +
+                            "Os lotes seguintes não foram executados. O que rodou antes não foi desfeito: " +
+                            "se houver transação aberta, confira e escolha Confirmar ou Desfazer."
+                });
             }
         }
         finally

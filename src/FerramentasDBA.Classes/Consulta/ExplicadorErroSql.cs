@@ -51,6 +51,8 @@ public static class ExplicadorErroSql
             2601 or 2627 => "Já existe um registro com essa chave. Verifique duplicidade antes de inserir.",
             229 or 230 or 262 => "O seu login não tem permissão para isso. Peça a permissão ao responsável pelo banco.",
             911 or 4060 => $"O banco{citado} não existe ou o seu login não tem acesso a ele.",
+            916 => "O seu login não tem acesso a esse banco. Peça a permissão ao responsável ou escolha outro banco.",
+            40508 => "O Azure SQL não troca de banco com USE. Escolha o banco na lista Banco, acima do editor, e tire o USE do script.",
             1205 => "Esta consulta foi escolhida como vítima de um deadlock e desfeita. Pode executar de novo; se for frequente, analise em Manutenção > Headblock e DeadLock.",
             1222 => "Outra sessão está bloqueando o que você precisa. Veja quem é em Modelos > Quem está bloqueando quem.",
             3701 => "O objeto não existe ou você não tem permissão. Para excluir só se existir, use DROP TABLE IF EXISTS.",

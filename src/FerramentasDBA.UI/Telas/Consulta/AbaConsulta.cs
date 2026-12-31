@@ -480,7 +480,7 @@ internal sealed class AbaConsulta : UserControl
                 (configuracao?.EhProducao == true ? string.Empty : $"Servidor: {_sessao.Servidor}\nBanco: {_sessao.Banco}\n\n") +
                 string.Join("\n", doBanco.Take(8).Select(a => $"Linha {a.Linha + _linhaBase - 1}: {a.Problema}")) +
                 (doBanco.Count > 8 ? $"\n... e mais {doBanco.Count - 8}." : string.Empty) +
-                (temUse ? "\n\nSe o USE falhar, o comando roda neste banco." : string.Empty) +
+                (temUse ? "\n\nSe o USE não trocar o banco, o comando roda neste." : string.Empty) +
                 (_chkTransacao.Checked
                     ? "\n\nVai rodar em transação: você poderá desfazer depois."
                     : "\n\nSem transação, isso NÃO poderá ser desfeito.") +
