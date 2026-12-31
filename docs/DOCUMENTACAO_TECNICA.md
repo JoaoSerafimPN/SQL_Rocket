@@ -1,9 +1,9 @@
 # SQL Rocket — Documentação Técnica
 
-**Versão:** 1.0 (produção) · **Stack:** C# / .NET 8 / WinForms · **Última atualização:** setembro/2026
+**Versão:** 1.1.0 (produção) · **Stack:** C# / .NET 8 / WinForms · **Última atualização:** dezembro/2026
 
 Este documento é dirigido à equipe técnica (desenvolvedores que forem manter, revisar ou
-evoluir o código). Para o manual de uso do programa em si, ver `MANUAL_DO_USUARIO.docx`.
+evoluir o código). Para o manual de uso do programa em si, ver `Manual_do_Usuario_SQL_Rocket.docx`.
 
 ---
 
@@ -75,10 +75,12 @@ Recomendado: rodar um build completo e testar manualmente cada tela (ver checkli
 seção 10) antes de distribuir qualquer versão, especialmente após mudanças nos módulos de
 `FerramentasDBA.Classes`.
 
-`<Version>1.0.0</Version>` foi definido em ambos os `.csproj` (define
-`AssemblyVersion`/`FileVersion`/`InformationalVersion` de uma vez) — é a mesma versão
-exibida na página "Sobre" do app. Ao publicar uma nova versão, atualizar os dois lugares
-juntos (os `.csproj` e o badge "vX.Y" em `Menu_Raiz.MostrarPaginaSobre`).
+A versão (`<Version>1.1.0</Version>`) fica nos dois `.csproj` (define `AssemblyVersion`/
+`FileVersion`/`InformationalVersion` de uma vez) e em `installer/Product.wxs`. O
+`installer/build-installer.ps1` lê a versão do `Product.wxs` e para com erro se algum
+`.csproj` tiver outra. A página "Sobre" (`Menu_Raiz.MostrarPaginaSobre`) lê a versão do
+próprio programa, então não precisa de edição a cada versão. Ao publicar uma nova versão,
+mudar os três arquivos juntos.
 
 ## 4. Conexão com o SQL Server (`Conectar_SQL`)
 
@@ -152,9 +154,11 @@ antes de entrar em `[...]`; valores literais (datas, IDs, texto de busca) usam s
 ### 7.1 Fluxo de login (`Login_SQL.cs`)
 
 `btnConectar_Click`: valida servidor/usuário preenchidos → monta `ConnectionSettings`
-(autenticação SQL fixa; `InitialDatabase` nulo se em branco; ambiente Azure detectado
+(autenticação escolhida no combo; `InitialDatabase` nulo se em branco; ambiente Azure detectado
 automaticamente se o servidor contém `.database.windows.net`, hoje só metadado;
-`TrustServerCertificate = true` por padrão) → `ConfigurarConexao` + `TestarConexaoAsync`.
+`ConfiarCertificadoServidor` segue a caixa "Confiar no certificado do servidor", que
+vem marcada para servidor local; sem a marca, o certificado do servidor precisa ser válido) →
+`ConfigurarConexao` + `TestarConexaoAsync`.
 Qualquer exceção é mostrada via `MessageBox` com a mensagem já traduzida por
 `Conectar_SQL`. Em caso de sucesso, abre `Menu_Raiz` passando o `Conectar_SQL` já
 configurado (a tela principal nunca recebe usuário/senha crus) e fecha `Login_SQL` quando
@@ -229,10 +233,6 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   usuário/senha reais como valor padrão no código-fonte** — usar variável de ambiente,
   arquivo de configuração fora do controle de versão, ou um "Gerenciador de Conexões
   salvas" (fora do escopo desta versão) em vez disso.
-- **`TrustServerCertificate = true` por padrão** (`ConnectionSettings.ConfiarCertificadoServidor`)
-  — adequado para instâncias locais/dev com certificado autoassinado; comentário no
-  próprio código já sinaliza reavaliar (idealmente `false`) em ambientes com certificado
-  corporativo válido.
 - **Prevenção de SQL injection**: valores literais sempre parametrizados
   (`SqlParameter`/`AddWithValue`); identificadores (nome de tabela/coluna/índice/login),
   que T-SQL não permite parametrizar, passam por escape de colchetes (`]` → `]]`) antes de
@@ -277,7 +277,7 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
     confere.
   - Comparador de Índices: se um banco tiver índices que só diferem em maiúsculas na mesma tabela, a comparação para com a mensagem. Nada é alterado.
   - Comparadores: cada leitura do catálogo tem limite de 30 segundos. Em banco muito grande, ou com outra sessão alterando estrutura, pode dar erro de tempo. Nada é alterado; tente de novo.
-  - Rebuild: índice sem linha em `sys.stats` não é reconstruído, e a tela diz o motivo. Pode acontecer com índice XML e espacial. Columnstore pode ser recusado pelo SQL Server, por causa da opção repetida.
+  - Rebuild: índice comum sem linha em `sys.stats` não é reconstruído, e a tela diz o motivo. Columnstore, XML e espacial são reconstruídos sem essa opção.
   - Rebuild: estatística incremental por partição (`STATISTICS_INCREMENTAL`) e amostra fixa da estatística não são lidas nem repetidas.
   - Comparador de Banco de dados: coluna `ROWGUIDCOL`, com `IDENTITY NOT FOR REPLICATION` ou de tipo criado pelo usuário, em qualquer lado, é recusada. A definição do tipo não é comparada. Isso aparece na coluna "Observação", e o resumo conta as observações em vez de dizer "Tudo igual!".
   - Comparador de Banco de dados: coluna e tabela novas saem sem chave, índice, `DEFAULT`, `CHECK`, descrição, gatilho e opções da tabela, e o `IDENTITY` recomeça como (1,1). A pergunta avisa.
@@ -348,6 +348,7 @@ Mudanças dessa rodada que valem conhecer antes de mexer no código:
 
 - **`Infraestrutura/ConexoesSalvas`** guarda as conexões da tela de login em
   `%APPDATA%\SQL Rocket\conexoes.json` (por usuário do Windows, nunca ao lado do `.exe`).
+  A desinstalação do instalador não apaga `%APPDATA%\SQL Rocket`.
   A senha é cifrada com **DPAPI** (`ProtectedData`, escopo `CurrentUser`) e só é gravada
   quando o usuário marca a opção — o arquivo é ilegível por outra conta ou em outra máquina,
   e nesse caso a tela simplesmente pede a senha em vez de falhar. Isso substitui, de forma
@@ -459,8 +460,7 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
   centralizados em um utilitário compartilhado.
 - `ScriptLoader` existe e está pronto, mas não é usado — todo T-SQL está inline (ver §5).
 - Os testes automáticos cobrem só a camada `Classes`, sem SQL Server e sem telas (ver §8.2).
-- `AzureActiveDirectory` em `TipoAutenticacao` está definido mas não exposto na UI (a tela
-  de login usa autenticação SQL fixa) e o `TODO` no código nota que os modos AAD
+- `AzureActiveDirectory` em `TipoAutenticacao` está definido mas não exposto na UI, e o `TODO` no código nota que os modos AAD
   Interactive/Default/Service Principal ainda não foram implementados de verdade.
 - `AlterarCollationColunasAsync` faz uma transação por coluna: a exclusão dos índices, o `ALTER COLUMN` e a
   recriação vão num lote só (`ExecutarLoteEmTransacaoAsync`). Se a coluna falhar ou for cancelada, a transação
@@ -489,7 +489,8 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
 3. Passar por cada item do menu lateral pelo menos uma vez (ver árvore na seção 7.2).
 4. Testar especificamente qualquer fluxo destrutivo alterado (backup/restore, exclusão,
    shrink, alteração de permissão/collation) contra um banco de teste, nunca produção.
-5. Conferir se `<Version>` nos dois `.csproj` e o badge "vX.Y" na página Sobre
-   (`Menu_Raiz.MostrarPaginaSobre`) foram atualizados juntos.
+5. Conferir se `<Version>` nos dois `.csproj` e em `installer/Product.wxs` foram
+   atualizados juntos (o script de instalador para se forem diferentes). A página Sobre
+   lê a versão do programa, então não precisa de edição.
 6. Atualizar este documento e o manual do usuário quando uma tela/fluxo mudar de
    comportamento visível.
