@@ -64,6 +64,26 @@ public class ConsultaSemBancoTests
     }
 
     [Fact]
+    public async Task BancoSumiu_NaoVaiAoServidorQuandoNaoPrecisa()
+    {
+        // Nome exato na lista, sessão no banco padrão do login e sessão já sem banco.
+        Assert.False(await CriarSessao().BancoSumiuAsync(new[] { "master", "Vendas" }));
+        Assert.False(await CriarSessao(banco: "").BancoSumiuAsync(Array.Empty<string>()));
+        Assert.False(await (await CriarSemBancoAsync()).BancoSumiuAsync(Array.Empty<string>()));
+    }
+
+    [Fact]
+    public async Task BancoSumiu_FalhaDeRedeNaoViraBancoApagado()
+    {
+        var sessao = CriarSessao();
+
+        await Assert.ThrowsAnyAsync<Exception>(() => sessao.BancoSumiuAsync(new[] { "master" }));
+
+        Assert.False(sessao.SemBanco);
+        Assert.Equal("Vendas", sessao.Banco);
+    }
+
+    [Fact]
     public async Task TrocarBanco_QueNaoAbre_ContinuaSemBanco()
     {
         var sessao = await CriarSemBancoAsync();

@@ -138,6 +138,64 @@ public sealed class SessaoConsulta : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Os bancos do servidor, pela conexão do login (não a da aba). Se o banco
+    /// informado no login não abrir mais, a lista é buscada pelo master.
+    /// </summary>
+    public async Task<List<string>> ListarBancosAsync(CancellationToken ct = default)
+    {
+        var builder = new SqlConnectionStringBuilder(_conectar.ObterStringConexao());
+        try
+        {
+            return await LerBancosAsync(builder.ConnectionString, ct).ConfigureAwait(false);
+        }
+        catch (SqlException ex) when (ex.Number is 4060 or 4064)
+        {
+            builder.InitialCatalog = "master";
+            return await LerBancosAsync(builder.ConnectionString, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<List<string>> LerBancosAsync(string stringConexao, CancellationToken ct)
+    {
+        var bancos = new List<string>();
+        await using var conexao = new SqlConnection(stringConexao);
+        await conexao.OpenAsync(ct).ConfigureAwait(false);
+        await using var comando = new SqlCommand("SELECT name FROM sys.databases ORDER BY name;", conexao);
+        await using var leitor = await comando.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await leitor.ReadAsync(ct).ConfigureAwait(false))
+        {
+            bancos.Add(leitor.GetString(0));
+        }
+
+        return bancos;
+    }
+
+    /// <summary>
+    /// O banco da aba deixou de existir (ou de abrir)? Não estar na lista não
+    /// basta: sem VIEW ANY DATABASE o login não vê todos os bancos que usa. Só
+    /// o erro 4060 conta; outra falha sai como exceção.
+    /// </summary>
+    public async Task<bool> BancoSumiuAsync(IReadOnlyList<string> bancos, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(bancos);
+        if (SemBanco || string.IsNullOrWhiteSpace(Banco) || bancos.Contains(Banco, StringComparer.Ordinal))
+        {
+            return false;
+        }
+
+        await using var conexao = new SqlConnection(StringConexao(auxiliar: false));
+        try
+        {
+            await conexao.OpenAsync(ct).ConfigureAwait(false);
+            return false;
+        }
+        catch (SqlException ex) when (ex.Number == 4060)
+        {
+            return true;
+        }
+    }
+
     public async Task<List<ObjetoBancoDto>> ListarObjetosAsync(CancellationToken ct = default)
     {
         const string sql = """
