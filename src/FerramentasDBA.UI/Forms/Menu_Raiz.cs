@@ -6334,17 +6334,43 @@ public partial class Menu_Raiz : Form
         pnlRodape.Controls.Add(btnAplicar);
         pnlRodape.Controls.Add(lblStatus);
 
-        // As grades são do banco em que foram carregadas: sem ele, não podem ser aplicadas em outro.
+        // As grades são do banco e usuário em que foram carregadas: é contra esse alvo que se compara antes de gravar.
+        AlvoDaTela? carregado = null;
+        string? bancoNaTela = null;
+        string? usuarioNaTela = null;
+        var pedidoAtual = 0;
+        var atualizandoListas = false;
+
+        AlvoDaTela Selecionado() => new(ServidorDaConexao, cmbBanco.SelectedItem as string ?? string.Empty,
+            (cmbUsuario.SelectedItem as UsuarioBancoDto)?.Nome);
+
+        void AtualizarBotoes() => btnAplicar.Enabled = carregado is not null;
+
         void DescartarPermissoes()
         {
-            cmbUsuario.Items.Clear();
+            pedidoAtual++; // um carregamento em andamento deixa de valer
+            carregado = null;
             gridPapeis.DataSource = null;
             gridPermissoes.DataSource = null;
             gridObjetos.DataSource = null;
-            btnAplicar.Enabled = false;
+            lblStatus.Text = "Clique em Carregar.";
+            AtualizarBotoes();
         }
 
-        async Task CarregarUsuariosAsync()
+        void ConferirUsuario()
+        {
+            var nome = (cmbUsuario.SelectedItem as UsuarioBancoDto)?.Nome;
+            if (atualizandoListas || nome == usuarioNaTela)
+            {
+                return;
+            }
+
+            usuarioNaTela = nome;
+            DescartarPermissoes();
+        }
+
+        // Depois de atualizar a lista, manterUsuario impede a tela de escolher outro no lugar do que sumiu.
+        async Task CarregarUsuariosAsync(bool manterUsuario = false)
         {
             if (cmbBanco.SelectedItem is not string banco)
             {
@@ -6357,11 +6383,27 @@ public partial class Menu_Raiz : Form
                 {
                     return;
                 }
-                cmbUsuario.Items.Clear();
-                cmbUsuario.Items.AddRange(usuarios.Cast<object>().ToArray());
-                if (cmbUsuario.Items.Count > 0)
+                // Lido depois da espera: a escolha pode ter mudado enquanto a lista era buscada.
+                var anterior = (cmbUsuario.SelectedItem as UsuarioBancoDto)?.Nome;
+                atualizandoListas = true;
+                try
                 {
-                    cmbUsuario.SelectedIndex = 0;
+                    cmbUsuario.Items.Clear();
+                    cmbUsuario.Items.AddRange(usuarios.Cast<object>().ToArray());
+                    cmbUsuario.SelectedItem = manterUsuario
+                        ? usuarios.FirstOrDefault(u => u.Nome == anterior)
+                        : usuarios.FirstOrDefault();
+                }
+                finally
+                {
+                    atualizandoListas = false;
+                }
+
+                // Items.Clear nem sempre dispara o evento do combo.
+                ConferirUsuario();
+                if (manterUsuario && anterior != null && cmbUsuario.SelectedItem is null)
+                {
+                    lblStatus.Text = $"O usuário \"{anterior}\" não existe mais. Escolha outro em Usuário.";
                 }
             }
             catch (Exception ex)
@@ -6370,7 +6412,27 @@ public partial class Menu_Raiz : Form
             }
         }
 
-        cmbBanco.SelectedIndexChanged += (_, _) => _ = CarregarUsuariosAsync();
+        // A lista de usuários é do banco anterior: sai junto com as grades.
+        void EsquecerUsuarios()
+        {
+            cmbUsuario.Items.Clear();
+            usuarioNaTela = null;
+            DescartarPermissoes();
+        }
+
+        cmbBanco.SelectedIndexChanged += (_, _) =>
+        {
+            var banco = cmbBanco.SelectedItem as string;
+            if (atualizandoListas || banco == bancoNaTela)
+            {
+                return;
+            }
+
+            bancoNaTela = banco;
+            EsquecerUsuarios();
+            _ = CarregarUsuariosAsync();
+        };
+        cmbUsuario.SelectedIndexChanged += (_, _) => ConferirUsuario();
 
         async Task CarregarBancosAsync()
         {
@@ -6439,6 +6501,10 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
+            DescartarPermissoes();
+            var pedido = pedidoAtual;
+            var alvo = Selecionado();
+
             btnCarregar.Enabled = false;
             Cursor = Cursors.WaitCursor;
             try
@@ -6446,7 +6512,7 @@ public partial class Menu_Raiz : Form
                 var papeis = await _moduloAdmin.ObterPapeisBancoAsync(banco, usuario.Nome);
                 var permissoes = await _moduloAdmin.ObterPermissoesBancoGranularesAsync(banco, usuario.Nome);
                 var objetos = await _moduloAdmin.ObterPermissoesObjetosAsync(banco, usuario.Nome);
-                if (cmbBanco.SelectedItem as string != banco)
+                if (pedido != pedidoAtual)
                 {
                     return;
                 }
@@ -6454,7 +6520,7 @@ public partial class Menu_Raiz : Form
                 gridPermissoes.DataSource = permissoes;
                 gridObjetos.DataSource = objetos;
                 AplicarFiltroObjetos();
-                btnAplicar.Enabled = true;
+                carregado = alvo;
                 lblStatus.Text = $"Permissões de \"{usuario.Nome}\" no banco \"{banco}\" carregadas em {DateTime.Now:HH:mm:ss}.";
             }
             catch (Exception ex)
@@ -6465,6 +6531,7 @@ public partial class Menu_Raiz : Form
             {
                 Cursor = Cursors.Default;
                 btnCarregar.Enabled = true;
+                AtualizarBotoes();
             }
         }
 
@@ -6472,40 +6539,35 @@ public partial class Menu_Raiz : Form
 
         btnAtualizarListas.Click += async (_, _) =>
         {
-            var bancoAnterior = cmbBanco.SelectedItem as string;
-            var usuarioAnterior = cmbUsuario.SelectedItem as UsuarioBancoDto;
-
             btnAtualizarListas.Enabled = false;
             try
             {
                 var bancos = await _moduloAdmin.ObterBancosDadosAsync();
-                cmbBanco.Items.Clear();
-                cmbBanco.Items.AddRange(bancos.ToArray());
-                cmbBanco.SelectedItem = SelecaoDeBanco.AposAtualizar(bancoAnterior, bancos);
+                // Lido depois da espera: a escolha pode ter mudado enquanto a lista era buscada.
+                var bancoAnterior = cmbBanco.SelectedItem as string;
+                atualizandoListas = true;
+                try
+                {
+                    cmbBanco.Items.Clear();
+                    cmbBanco.Items.AddRange(bancos.ToArray());
+                    cmbBanco.SelectedItem = SelecaoDeBanco.AposAtualizar(bancoAnterior, bancos);
+                }
+                finally
+                {
+                    atualizandoListas = false;
+                }
+
                 if (bancoAnterior != null && cmbBanco.SelectedItem is null)
                 {
-                    DescartarPermissoes();
+                    bancoNaTela = null;
+                    EsquecerUsuarios();
                     lblStatus.Text = $"O banco \"{bancoAnterior}\" não existe mais. Escolha outro em Banco.";
                     MessageBox.Show(this, lblStatus.Text, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
-                // CarregarUsuariosAsync já roda sozinha via
-                // SelectedIndexChanged quando o banco muda de fato acima;
-                // chamando de novo aqui garante que o combo "Usuário"
-                // também seja reconsultado quando o banco selecionado
-                // continuar sendo o mesmo de antes (senão ficaria com a
-                // lista antiga).
-                await CarregarUsuariosAsync();
-                if (usuarioAnterior != null)
-                {
-                    var usuarioCorrespondente = cmbUsuario.Items.Cast<UsuarioBancoDto>()
-                        .FirstOrDefault(u => u.Nome == usuarioAnterior.Nome);
-                    if (usuarioCorrespondente != null)
-                    {
-                        cmbUsuario.SelectedItem = usuarioCorrespondente;
-                    }
-                }
+                // Mesmo banco: o evento do combo não roda, e a lista de usuários é buscada aqui.
+                await CarregarUsuariosAsync(manterUsuario: true);
             }
             catch (Exception ex)
             {
@@ -6519,7 +6581,7 @@ public partial class Menu_Raiz : Form
 
         btnAplicar.Click += async (_, _) =>
         {
-            if (cmbBanco.SelectedItem is not string banco || cmbUsuario.SelectedItem is not UsuarioBancoDto usuario
+            if (carregado is not { } alvo
                 || gridPapeis.DataSource is not List<PapelDto> papeis
                 || gridPermissoes.DataSource is not List<PermissaoDto> permissoes
                 || gridObjetos.DataSource is not List<PermissaoObjetoDto> objetos)
@@ -6531,31 +6593,34 @@ public partial class Menu_Raiz : Form
             gridPermissoes.EndEdit();
             gridObjetos.EndEdit();
 
-            var confirmacao = MessageBox.Show(this,
-                $"Confirma a aplicação das alterações de permissão para o usuário \"{usuario.Nome}\" no banco \"{banco}\"?",
-                "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (confirmacao != DialogResult.Yes)
+            if (!AlvoConfere(carregado, Selecionado()))
+            {
+                return;
+            }
+
+            var banco = alvo.Banco!;
+            var usuario = alvo.Principal!;
+            if (!ConfirmacaoDestrutiva.Perguntar(this, _conectarSql.ConfiguracaoAtual, banco,
+                $"Confirma a aplicação das alterações de permissão para o usuário \"{usuario}\"?", "SQL Rocket"))
             {
                 return;
             }
 
             // A lista pode ter sido atualizada com a confirmação aberta.
-            if (cmbBanco.SelectedItem as string != banco || !ReferenceEquals(gridPapeis.DataSource, papeis))
+            if (!AlvoConfere(carregado, Selecionado()) || !ReferenceEquals(gridPapeis.DataSource, papeis))
             {
-                MessageBox.Show(this, "O banco mudou enquanto a confirmação estava aberta. Nada foi aplicado.", "SQL Rocket",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            btnAplicar.Enabled = false;
+            cartao.Enabled = false;
             Cursor = Cursors.WaitCursor;
             try
             {
-                await _moduloAdmin.AtualizarPapeisBancoAsync(banco, usuario.Nome, papeis);
-                await _moduloAdmin.AtualizarPermissoesBancoGranularesAsync(banco, usuario.Nome, permissoes);
-                await _moduloAdmin.AtualizarPermissoesObjetosAsync(banco, usuario.Nome, objetos);
-                lblStatus.Text = $"Permissões de \"{usuario.Nome}\" no banco \"{banco}\" atualizadas com sucesso em {DateTime.Now:HH:mm:ss}.";
+                await _moduloAdmin.AtualizarPapeisBancoAsync(banco, usuario, papeis);
+                await _moduloAdmin.AtualizarPermissoesBancoGranularesAsync(banco, usuario, permissoes);
+                await _moduloAdmin.AtualizarPermissoesObjetosAsync(banco, usuario, objetos);
                 await CarregarPermissoesAsync();
+                lblStatus.Text = $"Permissões de \"{usuario}\" no banco \"{banco}\" atualizadas com sucesso em {DateTime.Now:HH:mm:ss}.";
             }
             catch (Exception ex)
             {
@@ -6564,7 +6629,8 @@ public partial class Menu_Raiz : Form
             finally
             {
                 Cursor = Cursors.Default;
-                btnAplicar.Enabled = gridPapeis.DataSource is not null;
+                cartao.Enabled = true;
+                AtualizarBotoes();
             }
         };
 
