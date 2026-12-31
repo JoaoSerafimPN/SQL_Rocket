@@ -52,7 +52,7 @@ public class Modulo_Manutencao
     /// Tipos de coluna considerados "data/hora" para popular o combo de
     /// escolha manual da coluna usada na limpeza "por data"
     /// (<see cref="ObterColunasDataAsync"/>). Mesma lista usada em
-    /// Modulo_Comparador (TiposDataHora) — duplicada aqui de propósito,
+    /// ScriptColuna (TiposDataHora) — duplicada aqui de propósito,
     /// seguindo a convenção do projeto de cada módulo não depender de
     /// detalhes internos de outro.
     /// </summary>

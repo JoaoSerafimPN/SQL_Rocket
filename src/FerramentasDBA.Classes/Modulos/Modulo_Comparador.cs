@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using FerramentasDBA.Classes.Infraestrutura;
 using FerramentasDBA.Classes.Models;
@@ -307,13 +306,9 @@ public class Modulo_Comparador
     /// separada "a nível de tabela").
     /// </summary>
     /// <remarks>
-    /// "Igual"/"diferente" considera tipo de dado, tamanho/precisão/escala,
-    /// nulidade e IDENTITY — não considera DEFAULT, collation da coluna,
-    /// nem PRIMARY KEY/FOREIGN KEY/CHECK/triggers (ficam de fora do escopo
-    /// desta primeira versão, assim como fill factor/filtro ficaram de
-    /// fora de "Comparador &gt; Índices"). Uma tabela criada do zero por
-    /// <see cref="AplicarBancosAsync"/> sai sem nenhuma dessas
-    /// constraints/chaves.
+    /// O que entra no status está em <see cref="ScriptColuna.Iguais"/>. Collation,
+    /// MASKED e SPARSE aparecem em "Observação" e nas definições, sem mudar o status.
+    /// DEFAULT, chaves, CHECK, gatilhos e opções da tabela não são comparados.
     /// </remarks>
     public async Task<List<ComparacaoColunaDto>> CompararBancosAsync(
         Conectar_SQL conexaoOrigem,
@@ -322,8 +317,8 @@ public class Modulo_Comparador
         string bancoDestino,
         CancellationToken ct = default)
     {
-        var colunasOrigem = await ObterDefinicoesColunasAsync(conexaoOrigem, bancoOrigem, ct);
-        var colunasDestino = await ObterDefinicoesColunasAsync(conexaoDestino, bancoDestino, ct);
+        var colunasOrigem = MapaDeColunas(await ObterDefinicoesColunasAsync(conexaoOrigem, bancoOrigem, ct));
+        var colunasDestino = MapaDeColunas(await ObterDefinicoesColunasAsync(conexaoDestino, bancoDestino, ct));
 
         var chaves = colunasOrigem.Keys.Union(colunasDestino.Keys, StringComparer.OrdinalIgnoreCase)
             .OrderBy(chave => chave, StringComparer.OrdinalIgnoreCase);
@@ -331,15 +326,15 @@ public class Modulo_Comparador
         var resultado = new List<ComparacaoColunaDto>();
         foreach (var chave in chaves)
         {
-            colunasOrigem.TryGetValue(chave, out var defOrigem);
-            colunasDestino.TryGetValue(chave, out var defDestino);
+            var defOrigem = colunasOrigem.GetValueOrDefault(chave);
+            var defDestino = colunasDestino.GetValueOrDefault(chave);
 
             var referencia = defOrigem ?? defDestino!;
             var status = (defOrigem, defDestino) switch
             {
                 (null, not null) => "Ausente na Origem",
                 (not null, null) => "Ausente no Destino",
-                _ => ColunasIguais(defOrigem!, defDestino!) ? "Igual" : "Diferente"
+                _ => ScriptColuna.Iguais(defOrigem!, defDestino!) ? "Igual" : "Diferente"
             };
 
             resultado.Add(new ComparacaoColunaDto
@@ -349,6 +344,7 @@ public class Modulo_Comparador
                 Status = status,
                 DescricaoOrigem = defOrigem?.Resumo ?? "(não existe)",
                 DescricaoDestino = defDestino?.Resumo ?? "(não existe)",
+                Observacao = ScriptColuna.Observacao(defOrigem, defDestino),
                 DefinicaoOrigem = defOrigem,
                 DefinicaoDestino = defDestino
             });
@@ -358,305 +354,119 @@ public class Modulo_Comparador
     }
 
     /// <summary>
-    /// Aplica a definição de coluna de um lado no outro, para as linhas
-    /// informadas — mesma semântica de direção de
-    /// <see cref="AplicarIndicesAsync"/> (<paramref name="origemParaDestino"/>
-    /// = true copia da ORIGEM para o DESTINO; false o contrário) e mesma
-    /// regra de segurança: uma linha sem definição no lado "fonte" da
-    /// direção escolhida é ignorada silenciosamente.
+    /// Lê os dois lados de novo e monta o que seria aplicado, sem alterar nada
+    /// (ver <see cref="ScriptColuna.Planejar"/>).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Uma linha escolhida mudou desde a comparação.</exception>
+    public async Task<AplicacaoComparadorDto> PrepararAplicacaoBancosAsync(
+        Conectar_SQL conexaoOrigem,
+        string bancoOrigem,
+        Conectar_SQL conexaoDestino,
+        string bancoDestino,
+        IReadOnlyList<ComparacaoColunaDto> linhas,
+        bool origemParaDestino,
+        CancellationToken ct = default)
+    {
+        var origem = await ObterDefinicoesColunasAsync(conexaoOrigem, bancoOrigem, ct);
+        var destino = await ObterDefinicoesColunasAsync(conexaoDestino, bancoDestino, ct);
+
+        return origemParaDestino
+            ? ScriptColuna.Planejar(linhas, origem, destino, origemParaDestino)
+            : ScriptColuna.Planejar(linhas, destino, origem, origemParaDestino);
+    }
+
+    /// <summary>
+    /// Aplica o que foi confirmado, com a mesma regra de
+    /// <see cref="AplicarIndicesAsync"/>: prepara outra vez, só executa se o lote for
+    /// idêntico e roda tudo numa transação só.
     /// </summary>
     /// <remarks>
-    /// Particularidade em relação a índices: uma coluna não existe sozinha
-    /// — precisa de uma tabela. Quando NENHUMA coluna de uma tabela existe
-    /// no lado que recebe a aplicação (a tabela inteira está ausente lá),
-    /// em vez de tentar ALTER TABLE numa tabela inexistente, monta um
-    /// CREATE TABLE com TODAS as colunas conhecidas da tabela de origem —
-    /// mesmo que só uma das colunas tenha sido selecionada/esteja na lista
-    /// de <paramref name="linhas"/> — para nunca criar uma tabela faltando
-    /// colunas (pedido explícito do usuário). Quando a tabela já existe no
-    /// lado de destino, cada coluna vira um ADD COLUMN (se estava ausente)
-    /// ou ALTER COLUMN (se só a definição divergia).
-    ///
-    /// Limitações conhecidas desta primeira versão (herdadas de não
-    /// rastrear DEFAULT/constraints — ver <see cref="CompararBancosAsync"/>):
-    /// um ADD COLUMN NOT NULL falha se a tabela de destino já tiver linhas
-    /// (o SQL Server exige um DEFAULT nesse caso — erro 4901, traduzido de
-    /// forma amigável em Menu_Raiz.ObterMensagemAmigavel). Exceção
-    /// combinada com o usuário: para colunas de data/hora (ver
-    /// <see cref="TiposDataHora"/>) o próprio <see cref="MontarAddColumn"/>
-    /// já contorna isso sozinho, adicionando "DEFAULT GETDATE() WITH
-    /// VALUES" — as linhas já existentes recebem a data/hora do momento em
-    /// que o ADD COLUMN rodou como valor de preenchimento (o DBA pode
-    /// ajustar depois, se precisar de um valor histórico real). Para os
-    /// demais tipos a limitação continua valendo: sem DEFAULT rastreado, um
-    /// ADD COLUMN NOT NULL numa tabela com linhas falha e cai no erro 4901
-    /// explicado acima. Além disso, um ALTER COLUMN falha se a coluna
-    /// estiver em uso por um índice/constraint/coluna computada, ou se os
-    /// dados existentes não couberem no novo tipo/tamanho; e não é possível
-    /// ALTER COLUMN para adicionar/remover IDENTITY. Igual a
-    /// <see cref="AplicarIndicesAsync"/>, todo o lote roda dentro de uma
-    /// transação explícita (<see cref="Conectar_SQL.ExecutarLoteEmTransacaoAsync"/>) — se uma
-    /// dessas falhas acontecer no meio do lote, tudo que já tinha sido
-    /// aplicado antes dela nessa mesma chamada é desfeito também.
+    /// O SQL Server ainda pode recusar um comando (coluna presa a índice ou chave, dado
+    /// que não cabe no novo tipo, ADD NOT NULL numa tabela com linhas — erro 4901);
+    /// nesse caso nada fica aplicado.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">As colunas mudaram desde a comparação ou a confirmação.</exception>
     public async Task AplicarBancosAsync(
         Conectar_SQL conexaoOrigem,
         string bancoOrigem,
         Conectar_SQL conexaoDestino,
         string bancoDestino,
-        IEnumerable<ComparacaoColunaDto> linhas,
+        IReadOnlyList<ComparacaoColunaDto> linhas,
         bool origemParaDestino,
+        AplicacaoComparadorDto confirmado,
         CancellationToken ct = default)
     {
-        var linhasComFonte = linhas
-            .Where(l => (origemParaDestino ? l.DefinicaoOrigem : l.DefinicaoDestino) is not null)
-            .ToList();
+        var atual = await PrepararAplicacaoBancosAsync(
+            conexaoOrigem, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino, ct);
 
-        if (linhasComFonte.Count == 0)
-        {
-            return;
-        }
-
-        var conexaoFonte = origemParaDestino ? conexaoOrigem : conexaoDestino;
-        var bancoFonte = origemParaDestino ? bancoOrigem : bancoDestino;
-        var conexaoAlvo = origemParaDestino ? conexaoDestino : conexaoOrigem;
-        var bancoAlvo = origemParaDestino ? bancoDestino : bancoOrigem;
-
-        // Colunas completas de TODAS as tabelas da fonte — só usado quando
-        // uma tabela precisa ser criada do zero no destino (ver <remarks>
-        // acima), pra não criar uma tabela incompleta.
-        var colunasFonteCompletas = await ObterDefinicoesColunasAsync(conexaoFonte, bancoFonte, ct);
-
-        // Catálogo completo de colunas do ALVO — usado só para checar se a
-        // tabela já existe lá. Importante: essa checagem NÃO pode ser feita
-        // olhando só pra "linhas" (já filtradas para excluir as "Igual"),
-        // porque se TODAS as colunas diferentes/selecionadas de uma tabela
-        // forem "Ausente no Destino" (ex.: só colunas novas foram
-        // adicionadas na origem), toda linha do grupo teria
-        // DefinicaoDestino nulo mesmo com a tabela já existindo no alvo
-        // (com outras colunas iguais, que ficaram de fora de "linhas") —
-        // isso faria o código tentar um CREATE TABLE numa tabela que já
-        // existe (erro "There is already an object named ...").
-        var colunasAlvoCompletas = await ObterDefinicoesColunasAsync(conexaoAlvo, bancoAlvo, ct);
-
-        var lote = new StringBuilder();
-        foreach (var grupo in linhasComFonte.GroupBy(l => l.Tabela, StringComparer.OrdinalIgnoreCase))
-        {
-            var tabelaExisteNoAlvo = colunasAlvoCompletas.Values
-                .Any(c => string.Equals(c.TabelaCompleta, grupo.Key, StringComparison.OrdinalIgnoreCase));
-
-            if (!tabelaExisteNoAlvo)
-            {
-                var todasColunasDaTabela = colunasFonteCompletas.Values
-                    .Where(c => string.Equals(c.TabelaCompleta, grupo.Key, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(c => c.Posicao)
-                    .ToList();
-
-                if (todasColunasDaTabela.Count > 0)
-                {
-                    lote.AppendLine(MontarCreateTable(todasColunasDaTabela));
-                }
-                continue;
-            }
-
-            foreach (var linha in grupo)
-            {
-                var definicaoFonte = (origemParaDestino ? linha.DefinicaoOrigem : linha.DefinicaoDestino)!;
-                var definicaoAlvo = origemParaDestino ? linha.DefinicaoDestino : linha.DefinicaoOrigem;
-
-                lote.AppendLine(definicaoAlvo is null ? MontarAddColumn(definicaoFonte) : MontarAlterColumn(definicaoFonte));
-            }
-        }
-
-        if (lote.Length == 0)
-        {
-            return;
-        }
-
-        await using SqlConnection conexao = await conexaoAlvo.AbrirConexaoAsync(ct);
-        if (!string.IsNullOrWhiteSpace(bancoAlvo))
-        {
-            conexao.ChangeDatabase(bancoAlvo);
-        }
-
-        await Conectar_SQL.ExecutarLoteEmTransacaoAsync(conexao, lote.ToString(), ct);
+        await ConferirEExecutarAsync(
+            origemParaDestino ? conexaoDestino : conexaoOrigem,
+            origemParaDestino ? bancoDestino : bancoOrigem,
+            confirmado, atual, ScriptColuna.ColunasMudaram, ct);
     }
 
-    /// <summary>Nomes de tipo (sys.types.name) cujo tamanho é em caracteres/bytes (precisa de "(n)" ou "(MAX)").</summary>
-    private static readonly string[] TiposComTamanhoCaracteres = { "char", "varchar", "nchar", "nvarchar", "binary", "varbinary" };
+    /// <summary>Por chave; nas repetidas (já marcadas como recusadas) fica a primeira.</summary>
+    private static Dictionary<string, ColunaTabelaDto> MapaDeColunas(List<ColunaTabelaDto> colunas) =>
+        colunas.GroupBy(ScriptColuna.Chave, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Nomes de tipo cujo tamanho é precisão/escala (precisa de "(p, s)").</summary>
-    private static readonly string[] TiposComPrecisao = { "decimal", "numeric" };
-
-    /// <summary>
-    /// Tipos de data/hora para os quais <see cref="MontarAddColumn"/>
-    /// contorna sozinho o erro 4901 (ADD COLUMN NOT NULL sem DEFAULT numa
-    /// tabela com linhas) usando GETDATE() como valor de preenchimento —
-    /// pedido explícito do usuário depois de esbarrar nesse erro numa
-    /// coluna de data. Não se aplica a nenhum outro tipo (string/numérico/
-    /// bit etc.) — nesses casos a limitação documentada continua valendo.
-    /// </summary>
-    private static readonly string[] TiposDataHora = { "date", "datetime", "datetime2", "smalldatetime", "datetimeoffset" };
-
-    /// <summary>
-    /// Coleta a definição de todas as colunas de todas as tabelas de
-    /// usuário do banco informado, indexadas por "esquema.tabela.coluna" —
-    /// usado por <see cref="CompararBancosAsync"/> para os dois lados da
-    /// comparação e por <see cref="AplicarBancosAsync"/> para montar um
-    /// CREATE TABLE completo quando a tabela inteira está ausente no alvo.
-    /// </summary>
-    private static async Task<Dictionary<string, ColunaTabelaDto>> ObterDefinicoesColunasAsync(
+    /// <summary>Todas as colunas de todas as tabelas de usuário do banco.</summary>
+    private static async Task<List<ColunaTabelaDto>> ObterDefinicoesColunasAsync(
         Conectar_SQL conexaoInfo, string banco, CancellationToken ct)
     {
-        var colunas = new Dictionary<string, ColunaTabelaDto>(StringComparer.OrdinalIgnoreCase);
+        await using var conexao = await AbrirNoBancoAsync(conexaoInfo, banco, ct);
 
-        await using SqlConnection conexao = await conexaoInfo.AbrirConexaoAsync(ct);
-        if (!string.IsNullOrWhiteSpace(banco))
+        var comMascara = await Modulo_Admin.LerColunasComMascaraAsync(conexao, ct);
+
+        // "c.*" e coluna procurada pelo nome: sys.columns ganha colunas a cada versão, e
+        // citar uma que não existe dá erro no servidor antigo.
+        var linhas = await Modulo_Indices.LerLinhasAsync(conexao,
+            "SELECT S.name AS esquema_, T.name AS tabela_, TY.name AS tipo_, TY.is_user_defined AS tipo_do_usuario_, C.* " +
+            "FROM sys.columns AS C " +
+            "JOIN sys.tables AS T ON T.object_id = C.object_id " +
+            "JOIN sys.schemas AS S ON S.schema_id = T.schema_id " +
+            "JOIN sys.types AS TY ON TY.user_type_id = C.user_type_id " +
+            "WHERE T.is_ms_shipped = 0 " +
+            "ORDER BY S.name, T.name, C.column_id;", ct);
+
+        return ScriptColuna.MarcarRepetidas(linhas
+            .Select(l => LerColuna(l, comMascara.Contains((Convert.ToInt32(l["object_id"]), Convert.ToInt32(l["column_id"])))))
+            .ToList());
+    }
+
+    /// <summary>Uma linha da consulta de <see cref="ObterDefinicoesColunasAsync"/>.</summary>
+    public static ColunaTabelaDto LerColuna(IReadOnlyDictionary<string, object?> linha, bool mascara)
+    {
+        var tipo = (string)linha["tipo_"]!;
+        bool Tipo(params string[] nomes) => nomes.Contains(tipo, StringComparer.OrdinalIgnoreCase);
+
+        int? tamanho = null;
+        if (Tipo("char", "varchar", "nchar", "nvarchar", "binary", "varbinary"))
         {
-            conexao.ChangeDatabase(banco);
+            // nchar/nvarchar guardam o tamanho em bytes (2 por caractere); -1 é (MAX).
+            var bytes = Convert.ToInt32(linha["max_length"]);
+            tamanho = bytes != -1 && Tipo("nchar", "nvarchar") ? bytes / 2 : bytes;
         }
 
-        await using SqlCommand comando = conexao.CreateCommand();
-        comando.CommandText = @"
-            SELECT
-                s.name AS Esquema, t.name AS Tabela, c.name AS NomeColuna, c.column_id AS Posicao,
-                ty.name AS TipoDado, c.max_length AS MaxLength, c.precision AS Precisao, c.scale AS Escala,
-                c.is_nullable AS Nulavel, c.is_identity AS IsIdentity
-            FROM sys.columns c
-            INNER JOIN sys.tables t ON c.object_id = t.object_id
-            INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
-            INNER JOIN sys.types ty ON c.user_type_id = ty.user_type_id
-            WHERE t.is_ms_shipped = 0
-            ORDER BY s.name, t.name, c.column_id;";
+        var exato = Tipo("decimal", "numeric");
 
-        await using SqlDataReader leitor = await comando.ExecuteReaderAsync(ct);
-        while (await leitor.ReadAsync(ct))
+        return new ColunaTabelaDto
         {
-            var esquema = leitor.GetString(0);
-            var tabela = leitor.GetString(1);
-            var nomeColuna = leitor.GetString(2);
-            var tipoDado = leitor.GetString(4);
-            var maxLength = leitor.GetInt16(5);
-
-            int? tamanhoCaracteres = null;
-            if (TiposComTamanhoCaracteres.Contains(tipoDado, StringComparer.OrdinalIgnoreCase))
-            {
-                // nchar/nvarchar guardam o tamanho em bytes (2 por caractere);
-                // -1 é o marcador de (MAX) e não deve ser dividido.
-                tamanhoCaracteres = maxLength == -1
-                    ? -1
-                    : tipoDado.Equals("nchar", StringComparison.OrdinalIgnoreCase) || tipoDado.Equals("nvarchar", StringComparison.OrdinalIgnoreCase)
-                        ? maxLength / 2
-                        : maxLength;
-            }
-
-            byte? precisao = null;
-            byte? escala = null;
-            if (TiposComPrecisao.Contains(tipoDado, StringComparer.OrdinalIgnoreCase))
-            {
-                precisao = leitor.GetByte(6);
-                escala = leitor.GetByte(7);
-            }
-
-            var chave = $"{esquema}.{tabela}.{nomeColuna}";
-            colunas[chave] = new ColunaTabelaDto
-            {
-                Esquema = esquema,
-                Tabela = tabela,
-                NomeColuna = nomeColuna,
-                Posicao = leitor.GetInt32(3),
-                TipoDado = tipoDado,
-                MaxLength = tamanhoCaracteres,
-                Precisao = precisao,
-                Escala = escala,
-                Nulavel = leitor.GetBoolean(8),
-                IsIdentity = leitor.GetBoolean(9)
-            };
-        }
-
-        return colunas;
-    }
-
-    /// <summary>
-    /// Compara a estrutura funcional de duas definições de coluna já
-    /// casadas por nome — ver escopo (o que entra/não entra) na
-    /// documentação de <see cref="CompararBancosAsync"/>.
-    /// </summary>
-    private static bool ColunasIguais(ColunaTabelaDto a, ColunaTabelaDto b)
-    {
-        return string.Equals(a.TipoDado, b.TipoDado, StringComparison.OrdinalIgnoreCase)
-            && a.MaxLength == b.MaxLength
-            && a.Precisao == b.Precisao
-            && a.Escala == b.Escala
-            && a.Nulavel == b.Nulavel
-            && a.IsIdentity == b.IsIdentity;
-    }
-
-    /// <summary>Monta o pedaço "[tipo](tamanho)" ou "[tipo](precisão, escala)" de uma definição de coluna, compartilhado por CREATE TABLE/ADD COLUMN/ALTER COLUMN.</summary>
-    private static string MontarDefinicaoTipoColuna(ColunaTabelaDto coluna)
-    {
-        if (TiposComTamanhoCaracteres.Contains(coluna.TipoDado, StringComparer.OrdinalIgnoreCase) && coluna.MaxLength.HasValue)
-        {
-            var tamanho = coluna.MaxLength.Value == -1 ? "MAX" : coluna.MaxLength.Value.ToString();
-            return $"[{coluna.TipoDado}]({tamanho})";
-        }
-
-        if (TiposComPrecisao.Contains(coluna.TipoDado, StringComparer.OrdinalIgnoreCase) && coluna.Precisao.HasValue)
-        {
-            return $"[{coluna.TipoDado}]({coluna.Precisao}, {coluna.Escala ?? 0})";
-        }
-
-        return $"[{coluna.TipoDado}]";
-    }
-
-    /// <summary>
-    /// Monta um CREATE TABLE completo a partir de TODAS as colunas
-    /// conhecidas de uma tabela de origem (usado quando a tabela inteira
-    /// está ausente no lado de destino — ver <see cref="AplicarBancosAsync"/>).
-    /// Sai sem PRIMARY KEY/FOREIGN KEY/CHECK/DEFAULT/índices — só as colunas.
-    /// </summary>
-    private static string MontarCreateTable(List<ColunaTabelaDto> colunas)
-    {
-        var primeira = colunas[0];
-        var definicoesColunas = colunas
-            .OrderBy(c => c.Posicao)
-            .Select(c => $"    [{IdentificadorSql.EscaparColchetes(c.NomeColuna)}] {MontarDefinicaoTipoColuna(c)} " +
-                         $"{(c.IsIdentity ? "IDENTITY(1,1) " : string.Empty)}{(c.Nulavel ? "NULL" : "NOT NULL")}");
-
-        return $"CREATE TABLE [{IdentificadorSql.EscaparColchetes(primeira.Esquema)}].[{IdentificadorSql.EscaparColchetes(primeira.Tabela)}] (\n" +
-               string.Join(",\n", definicoesColunas) + "\n);";
-    }
-
-    /// <summary>
-    /// Monta um ALTER TABLE ... ADD (coluna) a partir da definição de
-    /// origem — tabela de destino já existe, só falta a coluna. Para uma
-    /// coluna NOT NULL de data/hora (<see cref="TiposDataHora"/>), inclui
-    /// "DEFAULT GETDATE() WITH VALUES" para contornar sozinho o erro 4901
-    /// do SQL Server (ADD COLUMN NOT NULL sem DEFAULT numa tabela com
-    /// linhas) — as linhas existentes recebem a data/hora do momento do
-    /// ADD como valor de preenchimento. Para os demais tipos NOT NULL essa
-    /// situação continua sem contorno automático (ver <see cref="AplicarBancosAsync"/>).
-    /// </summary>
-    private static string MontarAddColumn(ColunaTabelaDto coluna)
-    {
-        var identity = coluna.IsIdentity ? "IDENTITY(1,1) " : string.Empty;
-        var nulidade = coluna.Nulavel ? "NULL" : "NOT NULL";
-
-        var defaultPreenchimento = !coluna.Nulavel && !coluna.IsIdentity
-            && TiposDataHora.Contains(coluna.TipoDado, StringComparer.OrdinalIgnoreCase)
-            ? " DEFAULT GETDATE() WITH VALUES"
-            : string.Empty;
-
-        return $"ALTER TABLE [{IdentificadorSql.EscaparColchetes(coluna.Esquema)}].[{IdentificadorSql.EscaparColchetes(coluna.Tabela)}] " +
-               $"ADD [{IdentificadorSql.EscaparColchetes(coluna.NomeColuna)}] {MontarDefinicaoTipoColuna(coluna)} " +
-               $"{identity}{nulidade}{defaultPreenchimento};";
-    }
-
-    /// <summary>Monta um ALTER TABLE ... ALTER COLUMN a partir da definição de origem — coluna já existe no destino, só a definição diverge. Não altera IDENTITY (o SQL Server não permite via ALTER COLUMN).</summary>
-    private static string MontarAlterColumn(ColunaTabelaDto coluna)
-    {
-        return $"ALTER TABLE [{IdentificadorSql.EscaparColchetes(coluna.Esquema)}].[{IdentificadorSql.EscaparColchetes(coluna.Tabela)}] " +
-               $"ALTER COLUMN [{IdentificadorSql.EscaparColchetes(coluna.NomeColuna)}] {MontarDefinicaoTipoColuna(coluna)} " +
-               $"{(coluna.Nulavel ? "NULL" : "NOT NULL")};";
+            Esquema = (string)linha["esquema_"]!,
+            Tabela = (string)linha["tabela_"]!,
+            NomeColuna = (string)linha["name"]!,
+            Posicao = Convert.ToInt32(linha["column_id"]),
+            TipoDado = tipo,
+            MaxLength = tamanho,
+            Precisao = exato ? Convert.ToByte(linha["precision"]) : null,
+            Escala = exato || Tipo("time", "datetime2", "datetimeoffset") ? Convert.ToByte(linha["scale"]) : null,
+            Nulavel = Convert.ToBoolean(linha["is_nullable"]),
+            IsIdentity = Convert.ToBoolean(linha["is_identity"]),
+            Collation = linha.GetValueOrDefault("collation_name") as string,
+            Mascara = mascara,
+            Sparse = linha.GetValueOrDefault("is_sparse") is { } sparse && Convert.ToBoolean(sparse),
+            SemCollate = Tipo("sysname") || Convert.ToBoolean(linha["tipo_do_usuario_"]),
+            Recursos = ScriptColuna.OutrosRecursos(linha)
+        };
     }
 }

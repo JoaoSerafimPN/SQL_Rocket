@@ -2300,7 +2300,8 @@ public partial class Menu_Raiz : Form
             Cursor = Cursors.WaitCursor;
             try
             {
-                await _moduloComparador.AplicarBancosAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
+                var plano = await _moduloComparador.PrepararAplicacaoBancosAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
+                await _moduloComparador.AplicarBancosAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino, plano);
                 lblStatus.Text = $"{linhas.Count} coluna(s) aplicada(s) ({direcaoTexto}) em {DateTime.Now:HH:mm:ss}. Atualizando comparação...";
             }
             catch (Exception ex)

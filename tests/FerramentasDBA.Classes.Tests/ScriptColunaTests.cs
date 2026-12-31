@@ -1,5 +1,6 @@
 using FerramentasDBA.Classes.Infraestrutura;
 using FerramentasDBA.Classes.Models;
+using FerramentasDBA.Classes.Modulos;
 using Xunit;
 
 namespace FerramentasDBA.Classes.Tests;
@@ -336,5 +337,29 @@ public class ScriptColunaTests
                 () => ScriptColuna.Planejar(linhas, Lista(fonte), Lista(alvo), true));
             Assert.Equal(ScriptColuna.ColunasMudaram, erro.Message);
         }
+    }
+
+    [Fact]
+    public void LerColuna_TrazTamanhoCasasCollationEProtecoes()
+    {
+        var linha = new Dictionary<string, object?>
+        {
+            ["esquema_"] = "dbo", ["tabela_"] = "T", ["name"] = "C", ["column_id"] = 3, ["tipo_"] = "nvarchar",
+            ["max_length"] = (short)40, ["precision"] = (byte)0, ["scale"] = (byte)0, ["is_nullable"] = true,
+            ["is_identity"] = false, ["collation_name"] = "Latin1_General_BIN2", ["is_sparse"] = true,
+            ["tipo_do_usuario_"] = false
+        };
+
+        var texto = Modulo_Comparador.LerColuna(linha, mascara: true);
+        linha["tipo_"] = "datetime2";
+        linha["scale"] = (byte)3;
+        var hora = Modulo_Comparador.LerColuna(linha, mascara: false);
+        linha["tipo_"] = "Apelido";
+        linha["tipo_do_usuario_"] = true;
+
+        Assert.Equal("nvarchar(20) COLLATE Latin1_General_BIN2 NULL MASKED SPARSE", texto.Resumo);
+        Assert.False(texto.SemCollate);
+        Assert.Equal((byte)3, hora.Escala);
+        Assert.True(Modulo_Comparador.LerColuna(linha, mascara: false).SemCollate);
     }
 }
