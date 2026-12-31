@@ -8314,13 +8314,14 @@ public partial class Menu_Raiz : Form
         var bancoNaTela = BancoAtual();
         var pedidoAtual = 0;       // muda quando o banco muda: o carregamento em andamento deixa de valer
         var pedidoTabela = 0;      // idem para os dados da tabela escolhida
+        var emAcao = false;        // uma exclusão ou shrink por vez
 
         AlvoDaTela Selecionado() => new(ServidorDaConexao, BancoAtual() ?? string.Empty);
 
         // Único lugar que liga ou desliga os seis botões.
         void AtualizarBotoes()
         {
-            var pronto = carregado is not null;
+            var pronto = carregado is not null && !emAcao;
             var comTabela = pronto && cmbTabelaSelecionada.SelectedItem is string;
 
             btnShrinkLog.Enabled = btnShrinkBanco.Enabled = pronto;
@@ -8531,284 +8532,184 @@ public partial class Menu_Raiz : Form
         cmbBanco.TextChanged += (_, _) => ConferirBanco();
         AtualizarBotoes();
 
-        btnShrinkLog.Click += async (_, _) =>
+        // Caminho das seis ações: confere, pergunta, confere de novo e executa no banco carregado.
+        async Task AgirAsync(string mensagem, Func<string, Task> executar, bool recarregarTabela)
         {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnShrinkLog.Enabled = false;
-            try
+            if (emAcao || !AlvoConfere(carregado, Selecionado()))
             {
-                // Lido uma vez só: o banco confirmado é o mesmo usado na execução.
-                var banco = BancoAtual() ?? _conectarSql.ConfiguracaoAtual?.InitialDatabase;
-                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
-                    $"Confirma o SHRINK do arquivo de log (LDF) do banco \"{banco ?? "banco padrão da conexão"}\"? O Recovery Model será alterado " +
-                    "temporariamente para SIMPLE (e restaurado ao original ao final, mesmo se algo der errado) para " +
-                    "permitir o TRUNCATEONLY — reduz o tamanho do arquivo de log, mas pode gerar fragmentação; evite " +
-                    "fazer isso com frequência.",
-                    "SQL Rocket"))
-                {
-                    return;
-                }
-
-                await ExecutarManutencaoIndiceAsync("Shrink do Log (LDF)",
-                    (progresso, ct) => _moduloManutencao.ExecutarShrinkLogAsync(banco, progresso, ct),
-                    "Atenção: shrink de log pode demorar em bancos grandes e pode gerar fragmentação. Evite cancelar " +
-                    "no meio da operação — mesmo se cancelar, o Recovery Model original é restaurado antes de encerrar.");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                AtualizarBotoes();
-            }
-        };
-
-        btnShrinkBanco.Click += async (_, _) =>
-        {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnShrinkBanco.Enabled = false;
-            try
-            {
-                // Lido uma vez só: o banco confirmado é o mesmo usado na execução.
-                var banco = BancoAtual() ?? _conectarSql.ConfiguracaoAtual?.InitialDatabase;
-                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
-                    $"Confirma o SHRINK completo do banco de dados \"{banco ?? "banco padrão da conexão"}\" (dados e log)? Reduz o tamanho dos " +
-                    "arquivos, mas pode gerar fragmentação e impactar o desempenho durante a execução.",
-                    "SQL Rocket"))
-                {
-                    return;
-                }
-
-                await ExecutarManutencaoIndiceAsync("Shrink do Banco Completo",
-                    (progresso, ct) => _moduloManutencao.ExecutarShrinkBancoAsync(banco, progresso, ct),
-                    "Atenção: shrink de banco pode demorar bastante em bancos grandes e pode gerar fragmentação e " +
-                    "impactar o desempenho durante a execução. Evite cancelar no meio da operação.");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                AtualizarBotoes();
-            }
-        };
-
-        btnExcluirPorData.Click += async (_, _) =>
-        {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnExcluirPorData.Enabled = false;
-            try
-            {
-                var tabela = cmbTabelaSelecionada.SelectedItem as string;
-                var coluna = cmbColunaData.SelectedItem as string;
-                if (string.IsNullOrWhiteSpace(tabela) || string.IsNullOrWhiteSpace(coluna))
-                {
-                    MessageBox.Show(this, "Selecione a tabela e a coluna de data primeiro.", "SQL Rocket",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                DateTime dataLimite;
-                try
-                {
-                    dataLimite = new DateTime((int)numAno.Value, (int)numMes.Value, (int)numDia.Value, (int)numHora.Value, (int)numMinuto.Value, 0);
-                }
-                catch (ArgumentOutOfRangeException)
-                {
-                    MessageBox.Show(this, "Data inválida — confira o dia, mês, ano, hora e minuto informados.", "SQL Rocket",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                // Lido uma vez só: o banco confirmado é o mesmo usado na execução.
-                var banco = BancoAtual() ?? _conectarSql.ConfiguracaoAtual?.InitialDatabase;
-                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
-                    $"Confirma a exclusão de TODOS os registros de \"{tabela}\" (banco \"{banco ?? "banco padrão da conexão"}\") " +
-                    $"onde \"{coluna}\" seja menor ou igual a {dataLimite:dd/MM/yyyy HH:mm}? Esta ação NÃO pode ser desfeita.",
-                    "SQL Rocket"))
-                {
-                    return;
-                }
-
-                await ExecutarManutencaoIndiceAsync($"Limpeza por data — {tabela}",
-                    (progresso, ct) => _moduloManutencao.ExcluirRegistrosPorDataAsync(tabela, coluna, dataLimite, banco, progresso, ct),
-                    "Atenção: exclusão de registros é uma operação IRREVERSÍVEL. Cancelar no meio da operação " +
-                    "preserva os lotes já apagados até aquele momento (eles não são desfeitos), mas interrompe os " +
-                    "lotes restantes.");
-
-                await AtualizarTabelaSelecionadaAsync();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                AtualizarBotoes();
-            }
-        };
-
-        // Pedido do usuário: apaga só 1 registro com a mesma condição de
-        // "≤ data" acima — útil para testar antes de rodar em lote. Não usa
-        // a janela de progresso (é uma única instrução, praticamente
-        // instantânea) — só cursor de espera e um MessageBox com o
-        // resultado.
-        btnExcluirUmPorData.Click += async (_, _) =>
-        {
-            var tabela = cmbTabelaSelecionada.SelectedItem as string;
-            var coluna = cmbColunaData.SelectedItem as string;
-            if (string.IsNullOrWhiteSpace(tabela) || string.IsNullOrWhiteSpace(coluna))
-            {
-                MessageBox.Show(this, "Selecione a tabela e a coluna de data primeiro.", "SQL Rocket",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            DateTime dataLimite;
+            var banco = carregado!.Banco!;
+            emAcao = true;
+            AtualizarBotoes();
+            try
+            {
+                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco, mensagem, "SQL Rocket")
+                    // A tela pode ter mudado com a confirmação aberta.
+                    || !AlvoConfere(carregado, Selecionado()))
+                {
+                    return;
+                }
+
+                try
+                {
+                    await executar(banco);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+
+                if (recarregarTabela)
+                {
+                    await AtualizarTabelaSelecionadaAsync();
+                }
+            }
+            finally
+            {
+                emAcao = false;
+                AtualizarBotoes();
+            }
+        }
+
+        btnShrinkLog.Click += (_, _) => _ = AgirAsync(
+            "Confirma o SHRINK do arquivo de log (LDF) deste banco? O Recovery Model será alterado " +
+            "temporariamente para SIMPLE (e restaurado ao original ao final, mesmo se algo der errado) para " +
+            "permitir o TRUNCATEONLY — reduz o tamanho do arquivo de log, mas pode gerar fragmentação; evite " +
+            "fazer isso com frequência.",
+            banco => ExecutarManutencaoIndiceAsync("Shrink do Log (LDF)",
+                (progresso, ct) => _moduloManutencao.ExecutarShrinkLogAsync(banco, progresso, ct),
+                "Atenção: shrink de log pode demorar em bancos grandes e pode gerar fragmentação. Evite cancelar " +
+                "no meio da operação — mesmo se cancelar, o Recovery Model original é restaurado antes de encerrar."),
+            recarregarTabela: false);
+
+        btnShrinkBanco.Click += (_, _) => _ = AgirAsync(
+            "Confirma o SHRINK completo deste banco de dados (dados e log)? Reduz o tamanho dos " +
+            "arquivos, mas pode gerar fragmentação e impactar o desempenho durante a execução.",
+            banco => ExecutarManutencaoIndiceAsync("Shrink do Banco Completo",
+                (progresso, ct) => _moduloManutencao.ExecutarShrinkBancoAsync(banco, progresso, ct),
+                "Atenção: shrink de banco pode demorar bastante em bancos grandes e pode gerar fragmentação e " +
+                "impactar o desempenho durante a execução. Evite cancelar no meio da operação."),
+            recarregarTabela: false);
+
+        // Lê a condição "≤ data" da tela; false (com aviso) quando falta algo.
+        bool LerCondicaoData(out string tabela, out string coluna, out DateTime dataLimite)
+        {
+            tabela = cmbTabelaSelecionada.SelectedItem as string ?? string.Empty;
+            coluna = cmbColunaData.SelectedItem as string ?? string.Empty;
+            dataLimite = default;
+            if (tabela.Length == 0 || coluna.Length == 0)
+            {
+                MessageBox.Show(this, "Selecione a tabela e a coluna de data primeiro.", "SQL Rocket",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
             try
             {
                 dataLimite = new DateTime((int)numAno.Value, (int)numMes.Value, (int)numDia.Value, (int)numHora.Value, (int)numMinuto.Value, 0);
+                return true;
             }
             catch (ArgumentOutOfRangeException)
             {
                 MessageBox.Show(this, "Data inválida — confira o dia, mês, ano, hora e minuto informados.", "SQL Rocket",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                return false;
             }
+        }
 
-            var confirmacao = MessageBox.Show(this,
-                $"Confirma a exclusão de APENAS 1 registro de \"{tabela}\" onde \"{coluna}\" seja menor ou igual " +
-                $"a {dataLimite:dd/MM/yyyy HH:mm}? Esta ação NÃO pode ser desfeita.",
-                "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (confirmacao != DialogResult.Yes)
+        // Idem para a condição "≤ ID".
+        bool LerCondicaoId(out string tabela, out string coluna, out long idLimite)
+        {
+            tabela = cmbTabelaSelecionada.SelectedItem as string ?? string.Empty;
+            coluna = chavePrimariaAtual?.NomeColuna ?? string.Empty;
+            idLimite = (long)numIdLimite.Value;
+            if (tabela.Length == 0 || chavePrimariaAtual is null || !Modulo_Manutencao.EhTipoNumericoInteiro(chavePrimariaAtual.TipoDado))
             {
-                return;
+                MessageBox.Show(this, "Selecione uma tabela com chave primária simples e numérica primeiro.", "SQL Rocket",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
 
-            var banco = BancoAtual();
+            return true;
+        }
+
+        // Exclusão de 1 registro: uma instrução só, sem a janela de progresso.
+        async Task ExcluirUmAsync(Func<Task<int>> excluir)
+        {
+            Cursor = Cursors.WaitCursor;
             try
             {
-                Cursor = Cursors.WaitCursor;
-                var excluidos = await _moduloManutencao.ExcluirUmRegistroPorDataAsync(tabela, coluna, dataLimite, banco);
+                var excluidos = await excluir();
                 MessageBox.Show(this,
                     excluidos > 0 ? "1 registro excluído." : "Nenhum registro encontrado com essa condição.",
                     "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
                 Cursor = Cursors.Default;
             }
+        }
 
-            await AtualizarTabelaSelecionadaAsync();
-        };
+        const string AvisoExclusaoEmLote =
+            "Atenção: exclusão de registros é uma operação IRREVERSÍVEL. Cancelar no meio da operação " +
+            "preserva os lotes já apagados até aquele momento (eles não são desfeitos), mas interrompe os " +
+            "lotes restantes.";
 
-        btnExcluirPorId.Click += async (_, _) =>
+        btnExcluirPorData.Click += (_, _) =>
         {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnExcluirPorId.Enabled = false;
-            try
+            if (LerCondicaoData(out var tabela, out var coluna, out var dataLimite))
             {
-                var tabela = cmbTabelaSelecionada.SelectedItem as string;
-                if (string.IsNullOrWhiteSpace(tabela) || chavePrimariaAtual is null || !Modulo_Manutencao.EhTipoNumericoInteiro(chavePrimariaAtual.TipoDado))
-                {
-                    MessageBox.Show(this, "Selecione uma tabela com chave primária simples e numérica primeiro.", "SQL Rocket",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                var coluna = chavePrimariaAtual.NomeColuna;
-                var idLimite = (long)numIdLimite.Value;
-
-                // Lido uma vez só: o banco confirmado é o mesmo usado na execução.
-                var banco = BancoAtual() ?? _conectarSql.ConfiguracaoAtual?.InitialDatabase;
-                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
-                    $"Confirma a exclusão de TODOS os registros de \"{tabela}\" (banco \"{banco ?? "banco padrão da conexão"}\") " +
-                    $"onde \"{coluna}\" seja menor ou igual a {idLimite}? Esta ação NÃO pode ser desfeita.",
-                    "SQL Rocket"))
-                {
-                    return;
-                }
-
-                await ExecutarManutencaoIndiceAsync($"Limpeza por ID — {tabela}",
-                    (progresso, ct) => _moduloManutencao.ExcluirRegistrosPorChaveAsync(tabela, coluna, idLimite, banco, progresso, ct),
-                    "Atenção: exclusão de registros é uma operação IRREVERSÍVEL. Cancelar no meio da operação " +
-                    "preserva os lotes já apagados até aquele momento (eles não são desfeitos), mas interrompe os " +
-                    "lotes restantes.");
-
-                await AtualizarTabelaSelecionadaAsync();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                AtualizarBotoes();
+                _ = AgirAsync(
+                    $"Confirma a exclusão de TODOS os registros de \"{tabela}\" " +
+                    $"onde \"{coluna}\" seja menor ou igual a {dataLimite:dd/MM/yyyy HH:mm}? Esta ação NÃO pode ser desfeita.",
+                    banco => ExecutarManutencaoIndiceAsync($"Limpeza por data — {tabela}",
+                        (progresso, ct) => _moduloManutencao.ExcluirRegistrosPorDataAsync(tabela, coluna, dataLimite, banco, progresso, ct),
+                        AvisoExclusaoEmLote),
+                    recarregarTabela: true);
             }
         };
 
         // Pedido do usuário: apaga só 1 registro com a mesma condição de
-        // "≤ ID" acima — útil para testar antes de rodar em lote. Mesma
-        // ideia de btnExcluirUmPorData (sem janela de progresso).
-        btnExcluirUmPorId.Click += async (_, _) =>
+        // "≤ data" acima — útil para testar antes de rodar em lote.
+        btnExcluirUmPorData.Click += (_, _) =>
         {
-            var tabela = cmbTabelaSelecionada.SelectedItem as string;
-            if (string.IsNullOrWhiteSpace(tabela) || chavePrimariaAtual is null || !Modulo_Manutencao.EhTipoNumericoInteiro(chavePrimariaAtual.TipoDado))
+            if (LerCondicaoData(out var tabela, out var coluna, out var dataLimite))
             {
-                MessageBox.Show(this, "Selecione uma tabela com chave primária simples e numérica primeiro.", "SQL Rocket",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                _ = AgirAsync(
+                    $"Confirma a exclusão de APENAS 1 registro de \"{tabela}\" onde \"{coluna}\" seja menor ou igual " +
+                    $"a {dataLimite:dd/MM/yyyy HH:mm}? Esta ação NÃO pode ser desfeita.",
+                    banco => ExcluirUmAsync(() => _moduloManutencao.ExcluirUmRegistroPorDataAsync(tabela, coluna, dataLimite, banco)),
+                    recarregarTabela: true);
             }
+        };
 
-            var coluna = chavePrimariaAtual.NomeColuna;
-            var idLimite = (long)numIdLimite.Value;
+        btnExcluirPorId.Click += (_, _) =>
+        {
+            if (LerCondicaoId(out var tabela, out var coluna, out var idLimite))
+            {
+                _ = AgirAsync(
+                    $"Confirma a exclusão de TODOS os registros de \"{tabela}\" " +
+                    $"onde \"{coluna}\" seja menor ou igual a {idLimite}? Esta ação NÃO pode ser desfeita.",
+                    banco => ExecutarManutencaoIndiceAsync($"Limpeza por ID — {tabela}",
+                        (progresso, ct) => _moduloManutencao.ExcluirRegistrosPorChaveAsync(tabela, coluna, idLimite, banco, progresso, ct),
+                        AvisoExclusaoEmLote),
+                    recarregarTabela: true);
+            }
+        };
 
-            var confirmacao = MessageBox.Show(this,
-                $"Confirma a exclusão de APENAS 1 registro de \"{tabela}\" onde \"{coluna}\" seja menor ou igual " +
-                $"a {idLimite}? Esta ação NÃO pode ser desfeita.",
-                "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (confirmacao != DialogResult.Yes)
+        // Mesma ideia de btnExcluirUmPorData, para a limpeza por ID.
+        btnExcluirUmPorId.Click += (_, _) =>
+        {
+            if (LerCondicaoId(out var tabela, out var coluna, out var idLimite))
             {
-                return;
+                _ = AgirAsync(
+                    $"Confirma a exclusão de APENAS 1 registro de \"{tabela}\" onde \"{coluna}\" seja menor ou igual " +
+                    $"a {idLimite}? Esta ação NÃO pode ser desfeita.",
+                    banco => ExcluirUmAsync(() => _moduloManutencao.ExcluirUmRegistroPorChaveAsync(tabela, coluna, idLimite, banco)),
+                    recarregarTabela: true);
             }
-
-            var banco = BancoAtual();
-            try
-            {
-                Cursor = Cursors.WaitCursor;
-                var excluidos = await _moduloManutencao.ExcluirUmRegistroPorChaveAsync(tabela, coluna, idLimite, banco);
-                MessageBox.Show(this,
-                    excluidos > 0 ? "1 registro excluído." : "Nenhum registro encontrado com essa condição.",
-                    "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                Cursor = Cursors.Default;
-            }
-
-            await AtualizarTabelaSelecionadaAsync();
         };
 
         // Combo "Banco de Dados": helper único compartilhado pelas seis telas
