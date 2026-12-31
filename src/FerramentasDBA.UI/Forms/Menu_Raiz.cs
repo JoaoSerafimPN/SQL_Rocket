@@ -1452,11 +1452,10 @@ public partial class Menu_Raiz : Form
             // RESTORE DATABASE sobrescreve o conteúdo do banco de destino — se
             // já existir um banco com esse nome, seus dados atuais são
             // perdidos. Confirmação explícita antes de uma operação destrutiva.
-            var confirmacao = MessageBox.Show(this,
+            if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                 $"Isso irá restaurar o backup sobre o banco \"{banco}\", substituindo os dados atuais " +
                 "caso ele já exista. Deseja continuar?",
-                "Confirmar Restore", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (confirmacao != DialogResult.Yes)
+                "Confirmar Restore"))
             {
                 return;
             }
@@ -7581,17 +7580,17 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
-            var resposta = MessageBox.Show(this,
+            if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                 "Mudar a collation das colunas\n\n" +
                 $"Esta operação deixará o banco de dados \"{banco}\" OFFLINE para os usuários enquanto for executada " +
                 $"e vai tentar alterar a collation de TODAS as colunas de texto do banco para \"{novaCollation}\" " +
                 "(removendo e recriando automaticamente os índices que dependerem de alguma delas).\n\n" +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado da operação e a lista de colunas que não puderam ser alteradas.\n\n" +
                 "Deseja continuar?",
-                "Confirmar alteração de collation",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-
-            if (resposta != DialogResult.Yes) return;
+                "Confirmar alteração de collation"))
+            {
+                return;
+            }
 
             btnMudarColunas.Enabled = false;
             // Alteração de collation é destrutiva (deixa o banco indisponível
@@ -7680,7 +7679,7 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
-            var resposta = MessageBox.Show(this,
+            if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                 "Mudar a collation da coluna selecionada\n\n" +
                 $"Esta operação altera só a coluna [{tabela}].[{coluna}] do banco \"{banco}\" para a collation \"{novaCollation}\" " +
                 "(removendo e recriando automaticamente o(s) índice(s) que dependerem dela, se houver) — as demais " +
@@ -7688,10 +7687,10 @@ public partial class Menu_Raiz : Form
                 "do ALTER COLUMN.\n\n" +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado.\n\n" +
                 "Deseja continuar?",
-                "Confirmar alteração de collation",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-
-            if (resposta != DialogResult.Yes) return;
+                "Confirmar alteração de collation"))
+            {
+                return;
+            }
 
             btnMudarColunaSelecionada.Enabled = false;
             // Alteração de collation é destrutiva (deixa o banco indisponível
@@ -7765,7 +7764,7 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
-            var resposta = MessageBox.Show(this,
+            if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                 "Mudar a collation do banco de dados\n\n" +
                 $"Esta operação coloca o banco \"{banco}\" em modo SINGLE_USER (desconectando os demais usuários — " +
                 "o \"OFFLINE\" do aviso acima), altera a collation do banco e devolve para MULTI_USER ao final, " +
@@ -7773,10 +7772,10 @@ public partial class Menu_Raiz : Form
                 "Isso NÃO altera a collation das colunas já existentes (só afeta objetos novos criados sem collation " +
                 "explícita) — use \"Mudar a collation das colunas\" para isso.\n\n" +
                 "Deseja continuar?",
-                "Confirmar alteração de collation",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-
-            if (resposta != DialogResult.Yes) return;
+                "Confirmar alteração de collation"))
+            {
+                return;
+            }
 
             btnMudarBanco.Enabled = false;
             // Alteração de collation é destrutiva (coloca o banco em

@@ -137,7 +137,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Dependência: 1.
   - Aceite: aparece em todas as telas em Produção, sem cobrir o menu nem o título; não aparece nos outros ambientes.
 
-- [ ] **5. `[sonnet]` Confirmação no restore e na collation**
+- [x] **5. `[sonnet]` Confirmação no restore e na collation**
   - Trocar o `MessageBox` por `ConfirmacaoDestrutiva.Confirmar`, com os mesmos textos, em: restore (linha ~1425), collation
     das colunas (~7554), da coluna selecionada (~7653) e do banco (~7738).
   - Não mexer na pergunta de caminhos não encontrados do restore nem na chamada aos módulos.
