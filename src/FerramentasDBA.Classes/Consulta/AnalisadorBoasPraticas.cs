@@ -402,16 +402,14 @@ public static class AnalisadorBoasPraticas
                 i++;
             }
 
-            if (!EhTemporaria(c.Em(i)))
+            // Objetos de bancos diferentes no mesmo DROP: um aviso para cada banco.
+            // Só de temporárias, a lista vem vazia e não há aviso.
+            foreach (var banco in BancosDoDrop(c, i).Select(b => b ?? bancoEmUso).Distinct())
             {
-                // Objetos de bancos diferentes no mesmo DROP: um aviso para cada banco.
-                foreach (var banco in BancosDoDrop(c, i).Select(b => b ?? bancoEmUso).Distinct())
-                {
-                    Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
-                        $"DROP {c.Em(1).Valor.ToUpperInvariant()} remove o objeto definitivamente.",
-                        "Guarde o script de criação do objeto e confirme o banco conectado antes de executar.",
-                        banco);
-                }
+                Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
+                    $"DROP {c.Em(1).Valor.ToUpperInvariant()} remove o objeto definitivamente.",
+                    "Guarde o script de criação do objeto e confirme o banco conectado antes de executar.",
+                    banco);
             }
         }
 
@@ -483,7 +481,7 @@ public static class AnalisadorBoasPraticas
         return c.Em(i).Eh("FROM") ? i + 1 : i;
     }
 
-    // Banco de cada objeto de um DROP ("DROP DATABASE A, B" tem dois).
+    // Banco de cada objeto não temporário de um DROP ("DROP DATABASE A, B" tem dois).
     private static IEnumerable<string?> BancosDoDrop(Comando c, int i)
     {
         var indice = c.Em(1).Eh("INDEX");
@@ -504,9 +502,12 @@ public static class AnalisadorBoasPraticas
             var partes = LerNome(c, i, out var fim);
 
             // Em "DROP INDEX dbo.Pedido.ix" a última parte é o índice, não o objeto.
-            yield return c.Em(1).Eh("DATABASE")
-                ? NomeDeBanco(partes[0])
-                : BancoDe(partes, partesAMais: indice || c.Em(1).Eh("STATISTICS") ? 1 : 0);
+            if (!EhTemporaria(partes[0]))
+            {
+                yield return c.Em(1).Eh("DATABASE")
+                    ? NomeDeBanco(partes[0])
+                    : BancoDe(partes, partesAMais: indice || c.Em(1).Eh("STATISTICS") ? 1 : 0);
+            }
 
             if (!c.Em(fim).Eh(","))
             {

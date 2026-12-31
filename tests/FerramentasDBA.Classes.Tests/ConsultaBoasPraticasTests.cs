@@ -184,6 +184,21 @@ public class ConsultaBoasPraticasTests
     }
 
     [Theory]
+    [InlineData("DROP TABLE #t, dbo.Pedido")]
+    [InlineData("DROP TABLE dbo.Pedido, #t")]
+    [InlineData("DROP TABLE IF EXISTS #a, #b, dbo.Pedido")]
+    public void Drop_TemporariaJuntoComComum_UmAviso(string sql)
+    {
+        Assert.Null(Assert.Single(BancosCriticos(sql)));
+    }
+
+    [Fact]
+    public void Drop_SoDeTemporarias_NaoAcusa()
+    {
+        Assert.False(TemCritico("DROP TABLE #a, #b"));
+    }
+
+    [Theory]
     [InlineData("RESTORE DATABASE Vendas FROM DISK = 'v.bak' WITH REPLACE", "Vendas")]
     [InlineData("RESTORE LOG [Vendas] FROM DISK = 'v.trn'", "Vendas")]
     [InlineData("USE Vendas; DBCC SHRINKFILE (Vendas_log, 1)", "Vendas")]

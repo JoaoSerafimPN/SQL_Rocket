@@ -306,7 +306,7 @@ Obrigatórias. As quatro mexem no mesmo arquivo: uma por vez, nesta ordem.
   - Dependência: nenhuma.
   - Aceite: testes acusam `DELETE` depois de `SET NOCOUNT ON`, de `GRANT ... TO x`, de `WITH GRANT OPTION` e de um lote com parêntese
     aberto, com a linha certa; "Somente leitura" também lista o primeiro; `ON DELETE CASCADE` segue sem aviso.
-- [ ] **R2. `[sonnet]` `DROP` com tabela temporária e tabela comum** (G2)
+- [x] **R2. `[sonnet]` `DROP` com tabela temporária e tabela comum** (G2)
   - Conferir se é temporária para cada nome da lista, não só para o primeiro.
   - Arquivos: os mesmos. Dependência: R1.
   - Aceite: `DROP TABLE #t, dbo.Pedido` e a ordem inversa geram um aviso; `DROP TABLE #a, #b` não gera.
