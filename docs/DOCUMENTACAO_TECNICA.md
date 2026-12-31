@@ -48,7 +48,7 @@ src/
     │   ├── SidebarNav.cs             — menu lateral (accordion)
     │   ├── GraficoFaixa.cs           — "strip chart" do Active Monitor
     │   └── PlanoExecucaoDiagrama.cs  — diagrama do plano de execução
-    ├── Telas/                     — uma pasta por tela nova (Consulta/)
+    ├── Telas/                     — uma pasta por tela nova (Consulta/ e Comparador/; o Comparador tem o painel "outro servidor", `PainelOutroServidor`)
     └── Forms/
         ├── Login_SQL.cs / .Designer.cs   — tela de conexão
         └── Menu_Raiz.cs / .Designer.cs   — janela principal (menu + todas as telas)
@@ -252,18 +252,14 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   marcada e continua marcada.
   - Pedem o nome do banco em Produção (`Confirmar`): restore; shrink do log e do banco; exclusão em lote por data e
     por ID; exclusão de 1 registro por data e por ID; exclusão de índice; as três ações de collation; aplicar no
-    Comparador quando o lado alterado é a conexão principal; comando crítico no editor de consultas.
+    Comparador quando o lado alterado é Produção, ou é o mesmo servidor marcado como Produção do outro lado; comando crítico no editor de consultas.
   - Só o Sim/Não (`Perguntar`): criar login e criar usuário no banco; permissões de servidor e de banco; criar
     índice sugerido; backup Full e sobrescrever arquivo; remover sessões antigas do Profiler; fechar aba com
     transação aberta (Sim/Não/Cancelar, com servidor e banco).
-  - No Comparador, se o lado alterado não for a conexão principal, a pergunta é Sim/Não até o item 1.4 pôr a marca
-    do servidor de destino.
   - No arquivo de backup que já existe, "Sim" (anexar) continua como padrão de propósito: "Não" sobrescreve e apaga
     os backups anteriores.
 - **Limites que continuam (itens 1.6 e 1.7)**, ainda sem correção:
   - Um `sysadmin` dado por outro caminho (grupo do Windows, por exemplo) não é avisado.
-  - Se o "outro servidor" digitado no Comparador for o próprio servidor de Produção, ele ainda não tem marca, e a
-    pergunta é Sim/Não (item 1.4).
   - Collation: outros vínculos da coluna (`CHECK`, coluna calculada, view com `SCHEMABINDING`, estatística criada à
     mão) não são conferidos antes. O SQL Server recusa e a transação desfaz tudo, mas só depois de excluir os índices.
   - Collation: a definição dos índices é lida segundos antes da transação. Se outra pessoa mudar uma opção do mesmo
@@ -295,6 +291,18 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   - No Comparador de Banco de dados, esquema que não existe no lado alterado, collation que a versão dele não conhece ou coluna presa a chave, índice ou `CHECK`: o SQL Server recusa, e a transação inteira volta. Opções da tabela (compressão, em memória, temporal) não são comparadas nem copiadas.
   - Se alguém mudar uma coluna entre a última conferência e o comando (segundos), vale a definição lida.
   - Resultado de consulta que termina enquanto outra tela está aberta pode, raramente, abrir uma dica do teclado. Ela fecha na próxima troca de página.
+- **Limites do Comparador com "outro servidor" (item 1.4)**, ainda sem correção:
+  - Marcar Produção como Homologação, sendo outro servidor de verdade, não é percebido.
+  - O nome do servidor é lido ao comparar. Se um listener mudar de réplica entre comparar e aplicar, vale a leitura anterior.
+  - O nome pedido é o banco como foi digitado no campo, mesmo que as maiúsculas sejam outras no servidor.
+  - Servidor digitado, com certificado próprio, continua recusado: use uma conexão salva com "Confiar no certificado do servidor".
+  - Duas réplicas do mesmo grupo Always On são servidores diferentes: vale a marca de cada um.
+  - Duas máquinas diferentes que respondem o mesmo nome são tratadas como o mesmo servidor. Se o servidor não informar o nome, também vale a regra mais rígida. Nos dois casos, o programa só pede mais.
+  - Pela regra mais rígida, a janela mostra a faixa "PRODUÇÃO" mesmo quando o lado alterado está marcado como Homologação. O aviso no começo da mensagem explica.
+  - A regra mais rígida vale só no Comparador. As outras telas seguem a marca do login.
+  - O ambiente escolhido no Comparador não é gravado na conexão salva.
+  - Mudar o servidor apaga a senha que veio da conexão salva. Senha digitada à mão, sem conexão salva, continua no campo.
+  - Se uma nova comparação da mesma seleção falhar, a grade anterior continua visível, com "Falha ao comparar" e os botões "Aplicar" desligados. Já era assim.
 - **Aviso de instância remota no Backup/Restore**: ao detectar que a instância conectada
   está em outra máquina, os 4 seletores de arquivo (Backup Full, Restore × 3 campos) não
   abrem mais o diálogo nativo do Windows (que mostraria discos da máquina cliente, não do
@@ -353,6 +361,9 @@ Mudanças dessa rodada que valem conhecer antes de mexer no código:
   0 e abrem com "(escolha)".
 - O pacote `System.Security.Cryptography.ProtectedData` foi adicionado a
   `FerramentasDBA.Classes` por causa do DPAPI (no .NET moderno ele não faz parte da BCL).
+- **O "outro servidor" do Comparador também lê as conexões salvas** (item 1.4). Escolher uma preenche servidor, banco,
+  autenticação, escolha do certificado e ambiente, como no login. Mudar o servidor desfaz tudo o que veio dela, inclusive
+  a senha. O ambiente escolhido no Comparador não é gravado na conexão salva.
 
 ## 8.4 Editor de consultas
 
@@ -435,8 +446,7 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
 8. Erro no lote do `USE` para os lotes seguintes, em qualquer ambiente, quando o banco não foi trocado (e sempre nos erros 911,
    916 e 40508). Se o `USE` funcionou e outro comando do lote deu erro, o script segue no banco novo, como no SSMS. Dentro do
    mesmo lote quem decide é o servidor, e o que já rodou não é desfeito. Erro comum em lote sem `USE` não para o script.
-9. A proteção depende da marca escolhida no login e não substitui a permissão do login. O destino do Comparador ainda não tem
-   marca (item 1.4).
+9. A proteção depende da marca escolhida no login e não substitui a permissão do login.
 10. "Plano estimado" recusa script com `SHOWPLAN_XML`, `SHOWPLAN_ALL` ou `SHOWPLAN_TEXT` fora de texto e de comentário, mesmo com
     `ON`. Executar (F5) aceita.
 

@@ -34,7 +34,7 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   - Toda confirmação que altera dados, estrutura ou permissão mostra o servidor e o banco. No Comparador,
     também o lado alterado. Nas permissões de servidor, o login, com destaque quando for dar `sysadmin`.
   - Em Produção, digitar o nome do banco também para excluir índice, excluir 1 registro e aplicar no
-    Comparador quando o lado alterado for a conexão principal (o servidor de destino fica no 1.4).
+    Comparador quando o lado alterado for a conexão principal.
   - Na Limpeza, com o campo do banco vazio, recusar a exclusão em vez de usar o banco do login.
   - Teste automático da regra que compara o carregado com o selecionado, e passos no teste manual.
   - *Código pronto. Os testes principais passaram em servidor de verdade (localhost), em 31/12/2026: passos 18, 70, 71, 82 e 86 do teste manual (`docs/planos/teste-manual.md`, arquivo local). O passo 86 passou só na escala de Windows usada pelo João. O restante dos testes segue pendente (passos 17 a 20 do roteiro no fim deste arquivo).*
@@ -53,9 +53,11 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   o manual; gerar o instalador e publicar em Releases no GitHub.
   - *Conferir antes de gerar o instalador (testes do editor que ainda não foram feitos):* tabela
     `#temporária` entre execuções; limite de 1.000 linhas; "Somente leitura"; plano estimado e plano
-    real; fechar com transação aberta; Azure SQL; lista de bancos (passos 14 a 16); gravação no alvo carregado (passos 17 a 25).
-- [ ] **1.4 Comparador: ambiente do servidor de destino.** Marcar também o ambiente do servidor de
+    real; fechar com transação aberta; Azure SQL; lista de bancos (passos 14 a 16); gravação no alvo carregado (passos 17 a 26).
+- [x] **1.4 Comparador: ambiente do servidor de destino.** Marcar também o ambiente do servidor de
   destino no Comparador e pedir o nome do banco antes de aplicar em Produção.
+  - *Código pronto e revisado. Os testes em servidor e na tela estão pendentes: passos 100 a 109 do teste manual
+    (`docs/planos/teste-manual.md`, arquivo local), com 11, 37 e 86 de novo, e o passo 26 do roteiro no fim deste arquivo.*
 - [ ] **1.5 Listas de bancos das outras telas.** Recarregar a lista ao abrir o combo e não escolher outro
   banco sozinho quando o selecionado sumir. Hoje, sair da tela e voltar já atualiza a lista.
   - Telas: Backup > Full; Índice (Fragmentação, Nunca utilizados, Sugeridos e Mais utilizados); Desempenho
@@ -154,3 +156,4 @@ usam dois bancos de teste, `AlvoA` e `AlvoB`, com `dbo.TabelaAlvo` em cada um (g
 23. Rebuild de um índice com `PAD_INDEX`, bloqueio de página desligado e `STATISTICS_NORECOMPUTE`: as opções continuam. Collation de coluna com máscara ou `SPARSE` é recusada.
 24. Editor em Homologação, com um comando que cita outro banco: a pergunta mostra os bancos atingidos.
 25. Comparador de Banco de dados: aumentar uma coluna de collation diferente mantém a collation dela; tabela nova sai com a collation do lado copiado; coluna com máscara ou `SPARSE` é recusada antes da pergunta.
+26. Comparador com "outro servidor": sem ambiente, não compara; destino em Produção aparece em vermelho e pede o nome do banco; o mesmo servidor com ambientes diferentes avisa e pede o nome nos dois sentidos; mudar o servidor volta o ambiente para "(escolha)".
