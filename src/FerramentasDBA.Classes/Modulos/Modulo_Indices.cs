@@ -611,103 +611,19 @@ public class Modulo_Indices
     {
         await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
         MudarBancoSeInformado(conexao, nomeBanco);
-        var tabela = IdentificadorSql.Qualificar(nomeTabela);
 
-        // "SELECT *" e coluna procurada pelo nome: sys.indexes, sys.stats e sys.partitions
-        // ganham colunas a cada versão, e citar uma que não existe dá erro no servidor antigo.
-        var indice = (await LerLinhasAsync(conexao,
-            "SELECT OBJECT_SCHEMA_NAME(O.object_id) AS esquema_, O.name AS tabela_, O.type AS tipo_objeto_, IX.* " +
-            "FROM sys.indexes AS IX JOIN sys.objects AS O ON O.object_id = IX.object_id " +
-            "WHERE IX.object_id = OBJECT_ID(@tabela) AND IX.name = @indice;",
-            ct, ("@tabela", tabela), ("@indice", nomeIndice))).SingleOrDefault()
+        var definicao = (await LerDefinicoesAsync(conexao, IdentificadorSql.Qualificar(nomeTabela), nomeIndice, ct)).SingleOrDefault()
             ?? throw new InvalidOperationException($"Índice \"{nomeIndice}\" não encontrado na tabela \"{nomeTabela}\".");
-
-        var parametros = new (string, object)[] { ("@tabela", tabela), ("@id", indice["index_id"]!) };
-        const string DoIndice = "WHERE object_id = OBJECT_ID(@tabela) AND ";
-
-        var estatistica = (await LerLinhasAsync(conexao, "SELECT * FROM sys.stats " + DoIndice + "stats_id = @id;", ct, parametros))
-            .SingleOrDefault()
-            ?? throw new InvalidOperationException($"Não foi possível ler a estatística do índice \"{nomeIndice}\".");
-        var particoes = await LerLinhasAsync(conexao, "SELECT * FROM sys.partitions " + DoIndice + "index_id = @id;", ct, parametros);
-        var espaco = (await LerLinhasAsync(conexao, "SELECT name, type FROM sys.data_spaces WHERE data_space_id = @id;",
-            ct, ("@id", indice["data_space_id"]!))).SingleOrDefault();
-        // Sem linha quando o índice é de uma view.
-        var dadosTabela = (await LerLinhasAsync(conexao, "SELECT * FROM sys.tables WHERE object_id = OBJECT_ID(@tabela);",
-            ct, ("@tabela", tabela))).SingleOrDefault();
-
-        var outroDesabilitado = await LerLinhasAsync(conexao,
-            "SELECT TOP (1) 1 AS x FROM sys.indexes " + DoIndice + "index_id <> @id AND is_disabled = 1;", ct, parametros);
-        var descricoes = await LerLinhasAsync(conexao,
-            "SELECT TOP (1) 1 AS x FROM sys.extended_properties " +
-            "WHERE (class = 7 AND major_id = OBJECT_ID(@tabela) AND minor_id = @id) " +
-            "   OR (class = 1 AND minor_id = 0 AND major_id IN (SELECT object_id FROM sys.key_constraints " +
-            "       WHERE parent_object_id = OBJECT_ID(@tabela) AND unique_index_id = @id));", ct, parametros);
-        var estrangeiras = await LerLinhasAsync(conexao,
-            "SELECT name, ISNULL(QUOTENAME(OBJECT_SCHEMA_NAME(parent_object_id)) + '.' + " +
-            "    QUOTENAME(OBJECT_NAME(parent_object_id)), N'(sem permissão para ver)') AS tabela_ " +
-            "FROM sys.foreign_keys WHERE referenced_object_id = OBJECT_ID(@tabela) AND key_index_id = @id;", ct, parametros);
-        var colunas = await LerLinhasAsync(conexao,
-            "SELECT C.name, IC.is_descending_key, IC.is_included_column " +
-            "FROM sys.index_columns AS IC " +
-            "JOIN sys.columns AS C ON C.object_id = IC.object_id AND C.column_id = IC.column_id " +
-            "WHERE IC.object_id = OBJECT_ID(@tabela) AND IC.index_id = @id " +
-            "  AND (IC.is_included_column = 1 OR IC.key_ordinal > 0) " +
-            "ORDER BY IC.is_included_column, IC.key_ordinal, IC.index_column_id;", ct, parametros);
-
-        // Coluna que a versão do servidor não tem vale "não".
-        static object? Valor(Dictionary<string, object?> linha, string coluna) => linha.GetValueOrDefault(coluna);
-        static bool Sim(Dictionary<string, object?>? linha, string coluna) =>
-            linha is not null && Valor(linha, coluna) is { } valor && Convert.ToBoolean(valor);
 
         // fill_factor 0 vale o padrão do servidor na hora de recriar: se o padrão foi
         // alterado, o script precisa dizer 100 (que é o mesmo que 0).
-        var fillFactor = Convert.ToInt32(indice["fill_factor"]);
-        if (fillFactor == 0)
+        if (definicao.FillFactor == 0)
         {
-            var padrao = (await LerLinhasAsync(conexao,
-                "SELECT value_in_use FROM sys.configurations WHERE name = N'fill factor (%)';", ct)).SingleOrDefault();
-            fillFactor = ScriptIndice.FillFactorEfetivo(fillFactor, Convert.ToInt32(padrao?["value_in_use"] ?? 0));
+            definicao = definicao with
+            {
+                FillFactor = ScriptIndice.FillFactorEfetivo(0, await LerFillFactorPadraoAsync(conexao, ct))
+            };
         }
-
-        var definicao = new DefinicaoIndice
-        {
-            Esquema = (string)indice["esquema_"]!,
-            Tabela = (string)indice["tabela_"]!,
-            Nome = (string)indice["name"]!,
-            Tipo = (string)indice["type_desc"]!,
-            Unico = Sim(indice, "is_unique"),
-            ChavePrimaria = Sim(indice, "is_primary_key"),
-            RestricaoUnica = Sim(indice, "is_unique_constraint"),
-            Colunas = colunas.Where(c => !Sim(c, "is_included_column"))
-                .Select(c => new ColunaIndiceDto { Nome = (string)c["name"]!, Descendente = Sim(c, "is_descending_key") })
-                .ToList(),
-            Incluidas = colunas.Where(c => Sim(c, "is_included_column")).Select(c => (string)c["name"]!).ToList(),
-            Filtro = Valor(indice, "filter_definition") as string,
-            FillFactor = fillFactor,
-            PadIndex = Sim(indice, "is_padded"),
-            IgnorarChaveDuplicada = Sim(indice, "ignore_dup_key"),
-            SemRecalculoEstatistica = Sim(estatistica, "no_recompute"),
-            BloqueioDeLinha = Sim(indice, "allow_row_locks"),
-            BloqueioDePagina = Sim(indice, "allow_page_locks"),
-            OtimizarChaveSequencial = Sim(indice, "optimize_for_sequential_key"),
-            Compressao = particoes.Count > 0 ? Valor(particoes[0], "data_compression_desc") as string : null,
-            Filegroup = espaco?["name"] as string,
-            ChavesEstrangeiras = estrangeiras
-                .Select(f => new ChaveEstrangeiraDependente((string)f["name"]!, (string)f["tabela_"]!))
-                .ToList(),
-            Particionado = particoes.Count > 1 || (espaco?["type"] as string)?.Trim() == "PS",
-            Desabilitado = Sim(indice, "is_disabled"),
-            OutroIndiceDesabilitado = outroDesabilitado.Count > 0,
-            Hipotetico = Sim(indice, "is_hypothetical"),
-            CriadoPeloAjusteAutomatico = Sim(indice, "auto_created"),
-            CompressaoXml = particoes.Any(p => Sim(p, "xml_compression")),
-            SuprimeAvisoDeDuplicada = Sim(indice, "suppress_dup_key_messages"),
-            AmostraFixaNaEstatistica = Sim(estatistica, "has_persisted_sample"),
-            TemDescricao = descricoes.Count > 0,
-            EmViewIndexada = ((string)indice["tipo_objeto_"]!).Trim() == "V",
-            TabelaComFilestream = dadosTabela is not null && Valor(dadosTabela, "filestream_data_space_id") is not null,
-            TabelaEmMemoria = Sim(dadosTabela, "is_memory_optimized")
-        };
 
         var motivos = ScriptIndice.MotivosParaRecusar(definicao);
         if (motivos.Count > 0)
@@ -717,6 +633,144 @@ public class Modulo_Indices
         }
 
         return definicao;
+    }
+
+    /// <summary>Fill factor padrão do servidor da conexão.</summary>
+    internal static async Task<int> LerFillFactorPadraoAsync(SqlConnection conexao, CancellationToken ct)
+    {
+        var padrao = (await LerLinhasAsync(conexao,
+            "SELECT value_in_use FROM sys.configurations WHERE name = N'fill factor (%)';", ct)).SingleOrDefault();
+        return Convert.ToInt32(padrao?["value_in_use"] ?? 0);
+    }
+
+    /// <summary>
+    /// Definição dos índices do banco atual da conexão: de um índice, de uma tabela
+    /// (<paramref name="indice"/> nulo) ou de todas as tabelas de usuário (os dois
+    /// nulos). Uma consulta de cada, juntadas em memória por object_id e index_id.
+    /// O fill factor sai como está gravado; quem chama aplica
+    /// <see cref="ScriptIndice.FillFactorEfetivo"/>.
+    /// </summary>
+    /// <param name="tabela">Nome já delimitado (<see cref="IdentificadorSql.Qualificar"/>).</param>
+    internal static async Task<List<DefinicaoIndice>> LerDefinicoesAsync(
+        SqlConnection conexao, string? tabela, string? indice, CancellationToken ct)
+    {
+        var parametros = new List<(string, object)>();
+        if (tabela is not null)
+        {
+            parametros.Add(("@tabela", tabela));
+        }
+
+        // Só texto fixo entra no SQL: o nome vai no parâmetro.
+        string Da(string coluna) => tabela is null
+            ? $"{coluna} IN (SELECT object_id FROM sys.tables WHERE is_ms_shipped = 0)"
+            : $"{coluna} = OBJECT_ID(@tabela)";
+
+        Task<List<Dictionary<string, object?>>> Ler(string sql) => LerLinhasAsync(conexao, sql, ct, parametros.ToArray());
+
+        // "SELECT *" e coluna procurada pelo nome: sys.indexes, sys.stats e sys.partitions
+        // ganham colunas a cada versão, e citar uma que não existe dá erro no servidor antigo.
+        var indices = await LerLinhasAsync(conexao,
+            "SELECT OBJECT_SCHEMA_NAME(O.object_id) AS esquema_, O.name AS tabela_, O.type AS tipo_objeto_, IX.* " +
+            "FROM sys.indexes AS IX JOIN sys.objects AS O ON O.object_id = IX.object_id " +
+            "WHERE " + Da("IX.object_id") + " AND IX.name IS NOT NULL " +
+            (indice is null ? string.Empty : "AND IX.name = @indice ") +
+            "ORDER BY esquema_, tabela_, IX.name;",
+            ct, (indice is null ? parametros : parametros.Append(("@indice", indice))).ToArray());
+        if (indices.Count == 0)
+        {
+            return new List<DefinicaoIndice>();
+        }
+
+        // Coluna que a versão do servidor não tem vale "não".
+        static object? Valor(Dictionary<string, object?> linha, string coluna) => linha.GetValueOrDefault(coluna);
+        static bool Sim(Dictionary<string, object?>? linha, string coluna) =>
+            linha is not null && Valor(linha, coluna) is { } valor && Convert.ToBoolean(valor);
+        static (int, int) Chave(Dictionary<string, object?> linha, string objeto = "object_id", string id = "index_id") =>
+            (Convert.ToInt32(linha[objeto]), Convert.ToInt32(linha[id]));
+
+        var estatisticas = (await Ler("SELECT * FROM sys.stats WHERE " + Da("object_id") + ";"))
+            .ToDictionary(l => Chave(l, id: "stats_id"));
+        var particoes = (await Ler("SELECT * FROM sys.partitions WHERE " + Da("object_id") + " ORDER BY partition_number;"))
+            .ToLookup(l => Chave(l));
+        var espacos = (await LerLinhasAsync(conexao, "SELECT data_space_id, name, type FROM sys.data_spaces;", ct))
+            .ToDictionary(l => Convert.ToInt32(l["data_space_id"]));
+        // Sem linha quando o índice é de uma view.
+        var tabelas = (await Ler("SELECT * FROM sys.tables WHERE " + Da("object_id") + ";"))
+            .ToDictionary(l => Convert.ToInt32(l["object_id"]));
+        var desabilitados = (await Ler(
+                "SELECT object_id, index_id FROM sys.indexes WHERE " + Da("object_id") + " AND is_disabled = 1;"))
+            .Select(l => Chave(l)).ToList();
+        var descricoes = (await Ler(
+                "SELECT major_id AS object_id, minor_id AS index_id FROM sys.extended_properties " +
+                "WHERE class = 7 AND " + Da("major_id") + " " +
+                "UNION ALL " +
+                "SELECT K.parent_object_id, K.unique_index_id FROM sys.extended_properties AS P " +
+                "JOIN sys.key_constraints AS K ON K.object_id = P.major_id " +
+                "WHERE P.class = 1 AND P.minor_id = 0 AND " + Da("K.parent_object_id") + ";"))
+            .Select(l => Chave(l)).ToHashSet();
+        var estrangeiras = (await Ler(
+                "SELECT referenced_object_id, key_index_id, name, " +
+                "    ISNULL(QUOTENAME(OBJECT_SCHEMA_NAME(parent_object_id)) + '.' + " +
+                "    QUOTENAME(OBJECT_NAME(parent_object_id)), N'(sem permissão para ver)') AS tabela_ " +
+                "FROM sys.foreign_keys WHERE " + Da("referenced_object_id") + ";"))
+            .ToLookup(l => Chave(l, "referenced_object_id", "key_index_id"));
+        var colunas = (await Ler(
+                "SELECT IC.object_id, IC.index_id, C.name, IC.is_descending_key, IC.is_included_column " +
+                "FROM sys.index_columns AS IC " +
+                "JOIN sys.columns AS C ON C.object_id = IC.object_id AND C.column_id = IC.column_id " +
+                "WHERE " + Da("IC.object_id") + " AND (IC.is_included_column = 1 OR IC.key_ordinal > 0) " +
+                "ORDER BY IC.object_id, IC.index_id, IC.is_included_column, IC.key_ordinal, IC.index_column_id;"))
+            .ToLookup(l => Chave(l));
+
+        return indices.Select(ix =>
+        {
+            var chave = Chave(ix);
+            var estatistica = estatisticas.GetValueOrDefault(chave);
+            var doIndice = particoes[chave].ToList();
+            var espaco = espacos.GetValueOrDefault(Convert.ToInt32(ix["data_space_id"]));
+            var dadosTabela = tabelas.GetValueOrDefault(chave.Item1);
+
+            return new DefinicaoIndice
+            {
+                Esquema = (string)ix["esquema_"]!,
+                Tabela = (string)ix["tabela_"]!,
+                Nome = (string)ix["name"]!,
+                Tipo = (string)ix["type_desc"]!,
+                Unico = Sim(ix, "is_unique"),
+                ChavePrimaria = Sim(ix, "is_primary_key"),
+                RestricaoUnica = Sim(ix, "is_unique_constraint"),
+                Colunas = colunas[chave].Where(c => !Sim(c, "is_included_column"))
+                    .Select(c => new ColunaIndiceDto { Nome = (string)c["name"]!, Descendente = Sim(c, "is_descending_key") })
+                    .ToList(),
+                Incluidas = colunas[chave].Where(c => Sim(c, "is_included_column")).Select(c => (string)c["name"]!).ToList(),
+                Filtro = Valor(ix, "filter_definition") as string,
+                FillFactor = Convert.ToInt32(ix["fill_factor"]),
+                PadIndex = Sim(ix, "is_padded"),
+                IgnorarChaveDuplicada = Sim(ix, "ignore_dup_key"),
+                SemRecalculoEstatistica = Sim(estatistica, "no_recompute"),
+                EstatisticaIlegivel = estatistica is null,
+                BloqueioDeLinha = Sim(ix, "allow_row_locks"),
+                BloqueioDePagina = Sim(ix, "allow_page_locks"),
+                OtimizarChaveSequencial = Sim(ix, "optimize_for_sequential_key"),
+                Compressao = doIndice.Count > 0 ? Valor(doIndice[0], "data_compression_desc") as string : null,
+                Filegroup = espaco?["name"] as string,
+                ChavesEstrangeiras = estrangeiras[chave]
+                    .Select(f => new ChaveEstrangeiraDependente((string)f["name"]!, (string)f["tabela_"]!))
+                    .ToList(),
+                Particionado = doIndice.Count > 1 || (espaco?["type"] as string)?.Trim() == "PS",
+                Desabilitado = Sim(ix, "is_disabled"),
+                OutroIndiceDesabilitado = desabilitados.Any(d => d.Item1 == chave.Item1 && d.Item2 != chave.Item2),
+                Hipotetico = Sim(ix, "is_hypothetical"),
+                CriadoPeloAjusteAutomatico = Sim(ix, "auto_created"),
+                CompressaoXml = doIndice.Any(p => Sim(p, "xml_compression")),
+                SuprimeAvisoDeDuplicada = Sim(ix, "suppress_dup_key_messages"),
+                AmostraFixaNaEstatistica = Sim(estatistica, "has_persisted_sample"),
+                TemDescricao = descricoes.Contains(chave),
+                EmViewIndexada = ((string)ix["tipo_objeto_"]!).Trim() == "V",
+                TabelaComFilestream = dadosTabela is not null && Valor(dadosTabela, "filestream_data_space_id") is not null,
+                TabelaEmMemoria = Sim(dadosTabela, "is_memory_optimized")
+            };
+        }).ToList();
     }
 
     /// <summary>Linhas como nome da coluna → valor (nulo para NULL).</summary>

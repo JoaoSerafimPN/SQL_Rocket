@@ -7,7 +7,7 @@ public sealed record ChaveEstrangeiraDependente(string Nome, string Tabela);
 
 /// <summary>
 /// Tudo o que o programa precisa saber de um índice para excluí-lo e recriá-lo
-/// igual, ou para recusar. Preenchida em Modulo_Indices.PrepararRecriacaoAsync.
+/// igual, ou para recusar. Preenchida em Modulo_Indices.LerDefinicoesAsync.
 /// Os valores iniciais são os padrões do SQL Server.
 /// </summary>
 public sealed record DefinicaoIndice
@@ -41,6 +41,9 @@ public sealed record DefinicaoIndice
     public string? Filegroup { get; init; }
 
     public IReadOnlyList<ChaveEstrangeiraDependente> ChavesEstrangeiras { get; init; } = Array.Empty<ChaveEstrangeiraDependente>();
+
+    /// <summary>Sem a linha em sys.stats não se sabe o STATISTICS_NORECOMPUTE: o índice é recusado.</summary>
+    public bool EstatisticaIlegivel { get; init; }
 
     // Situações que o script não sabe repetir.
     public bool Particionado { get; init; }
@@ -101,6 +104,7 @@ public static class ScriptIndice
         Se(def.Compressao?.ToUpperInvariant() is not ("NONE" or "ROW" or "PAGE"),
             "não foi possível ler a compressão, ou ela não é NONE, ROW nem PAGE");
         Se(string.IsNullOrWhiteSpace(def.Filegroup), "não foi possível ler o filegroup");
+        Se(def.EstatisticaIlegivel, "não foi possível ler a estatística do índice");
 
         foreach (var chave in def.ChavesEstrangeiras)
         {

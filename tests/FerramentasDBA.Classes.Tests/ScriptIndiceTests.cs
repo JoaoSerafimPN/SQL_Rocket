@@ -120,7 +120,7 @@ public class ScriptIndiceTests
     {
         "tipo", "sem colunas", "particionado", "desabilitado", "outro desabilitado", "hipotético", "ajuste automático",
         "XML_COMPRESSION", "SUPPRESS_MESSAGES", "amostra", "descrição", "view indexada", "FILESTREAM", "memória",
-        "compressão não lida", "compressão columnstore", "filegroup"
+        "compressão não lida", "compressão columnstore", "filegroup", "estatística"
     };
 
     [Theory]
@@ -146,6 +146,7 @@ public class ScriptIndiceTests
             "memória" => Indice() with { TabelaEmMemoria = true },
             "compressão não lida" => Indice() with { Compressao = null },
             "compressão columnstore" => Indice() with { Compressao = "COLUMNSTORE" },
+            "estatística" => Indice() with { EstatisticaIlegivel = true },
             _ => Indice() with { Filegroup = null }
         };
 
