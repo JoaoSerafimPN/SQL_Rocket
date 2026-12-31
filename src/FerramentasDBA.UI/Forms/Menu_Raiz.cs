@@ -2500,8 +2500,14 @@ public partial class Menu_Raiz : Form
                     return;
                 }
 
+                // Items.Clear apaga o texto digitado, que filtra a grade: volta se a tabela existir.
+                var digitada = cmbTabela.Text;
                 cmbTabela.Items.Clear();
                 cmbTabela.Items.AddRange(tabelas.ToArray());
+                if (tabelas.Contains(digitada))
+                {
+                    cmbTabela.Text = digitada;
+                }
             }
             catch (OperationCanceledException)
             {
@@ -2583,7 +2589,14 @@ public partial class Menu_Raiz : Form
             var nomeTabelaFiltro = cmbTabela.Text.Trim();
             if (!string.IsNullOrEmpty(nomeTabelaFiltro))
             {
-                filtrado = filtrado.Where(i => i.NomeTabela.Contains(nomeTabelaFiltro, StringComparison.OrdinalIgnoreCase));
+                // Nome igual ao de uma tabela carregada mostra só ela (dbo.Log não traz
+                // dbo.LogErro): os botões "todos" agem sobre o que está na lista.
+                var comparacao = dadosCarregados.Any(i => i.NomeTabela == nomeTabelaFiltro)
+                    ? StringComparison.Ordinal
+                    : StringComparison.OrdinalIgnoreCase;
+                filtrado = dadosCarregados.Any(i => i.NomeTabela.Equals(nomeTabelaFiltro, comparacao))
+                    ? filtrado.Where(i => i.NomeTabela.Equals(nomeTabelaFiltro, comparacao))
+                    : filtrado.Where(i => i.NomeTabela.Contains(nomeTabelaFiltro, StringComparison.OrdinalIgnoreCase));
             }
 
             var nomeFiltro = cmbIndiceFiltro.Text.Trim();
@@ -2598,6 +2611,25 @@ public partial class Menu_Raiz : Form
             AtualizarContadores(listaFiltrada);
         }
 
+        var carga = new CargaDoBanco(cmbBanco, ServidorDaConexao);
+
+        // Único lugar que liga ou desliga o que grava.
+        void AtualizarBotoes() => btnRebuildIndividual.Enabled = btnReorganizeIndividual.Enabled =
+            btnRebuildTodos.Enabled = btnReorganizeTodos.Enabled = btnAtualizarEstatisticas.Enabled = carga.Pronta;
+
+        carga.AcaoMudou += AtualizarBotoes;
+        carga.Descartada += () =>
+        {
+            dadosCarregados = new List<IndiceFragmentacaoDto>();
+            listaVisivel = new List<IndiceFragmentacaoDto>();
+            grid.DataSource = null;
+            AtualizarContadores(dadosCarregados);
+            lblStatus.ForeColor = CorTextoSecundario;
+            lblStatus.Text = "Clique em Carregar.";
+            AtualizarBotoes();
+        };
+        AtualizarBotoes();
+
         async Task CarregarAsync()
         {
             // Vazio = carrega os índices de todas as tabelas do banco (ver
@@ -2608,17 +2640,34 @@ public partial class Menu_Raiz : Form
 
             btnCarregar.Enabled = false;
             Cursor = Cursors.WaitCursor;
-            lblStatus.ForeColor = CorTextoSecundario;
-            lblStatus.Text = tabelaInformada ? "Carregando..." : "Carregando todas as tabelas do banco (pode demorar mais)...";
+            carga.Descartar();
+            lblStatus.Text = "Carregando...";
+            int? pedido = null;
+
+            // Verdadeiro quando a resposta já não interessa: saiu da página ou mudou o banco.
+            bool Atrasada() => tokenPagina.IsCancellationRequested || lblStatus.IsDisposed
+                || pedido is int p && carga.Atrasada(p);
+
             try
             {
-                dadosCarregados = await _moduloIndices.ObterFragmentacaoIndicesAsync(
-                    tabelaInformada ? tabela : null, BancoAtual(), tokenPagina);
-                if (tokenPagina.IsCancellationRequested || lblStatus.IsDisposed)
+                await PreencherBancoDaConexaoAsync(cmbBanco, tokenPagina);
+                if (Atrasada())
                 {
                     return;
                 }
 
+                pedido = carga.Descartar();
+                var alvo = carga.Selecionado;
+                lblStatus.Text = tabelaInformada ? "Carregando..." : "Carregando todas as tabelas do banco (pode demorar mais)...";
+                var dados = await _moduloIndices.ObterFragmentacaoIndicesAsync(
+                    tabelaInformada ? tabela : null, alvo.Banco, tokenPagina);
+                if (Atrasada())
+                {
+                    return;
+                }
+
+                dadosCarregados = dados;
+                carga.Concluir(alvo);
                 AplicarFiltros();
                 lblStatus.ForeColor = CorTextoSecundario;
                 lblStatus.Text = tabelaInformada
@@ -2631,14 +2680,11 @@ public partial class Menu_Raiz : Form
             }
             catch (Exception ex)
             {
-                if (tokenPagina.IsCancellationRequested || lblStatus.IsDisposed)
+                if (Atrasada())
                 {
                     return;
                 }
 
-                dadosCarregados = new List<IndiceFragmentacaoDto>();
-                grid.DataSource = null;
-                AtualizarContadores(dadosCarregados);
                 lblStatus.ForeColor = Color.FromArgb(196, 55, 55);
                 lblStatus.Text = ObterMensagemAmigavel(ex);
             }
@@ -2646,6 +2692,10 @@ public partial class Menu_Raiz : Form
             {
                 Cursor = Cursors.Default;
                 btnCarregar.Enabled = true;
+                if (!grid.IsDisposed)
+                {
+                    AtualizarBotoes();
+                }
             }
         }
 
@@ -2684,223 +2734,137 @@ public partial class Menu_Raiz : Form
         // Ações individuais usam a tabela do PRÓPRIO índice selecionado
         // (indice.NomeTabela), não o texto do filtro — importante porque,
         // com um carregamento sem tabela específica, a grade pode ter
-        // índices de várias tabelas ao mesmo tempo.
-        btnRebuildIndividual.Click += async (_, _) =>
+        // índices de várias tabelas ao mesmo tempo. Contra duplo clique,
+        // AgirNoBancoCarregadoAsync desliga os botões antes da confirmação.
+        btnRebuildIndividual.Click += (_, _) =>
         {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnRebuildIndividual.Enabled = false;
-            try
+            if (ObterIndiceSelecionado() is not { } indice)
             {
-                var indice = ObterIndiceSelecionado();
-                if (indice is null)
-                {
-                    return;
-                }
+                return;
+            }
 
-                var confirmacao = MessageBox.Show(this,
-                    $"Confirma o REBUILD do índice \"{indice.NomeIndice}\" na tabela \"{indice.NomeTabela}\"?\n\n" +
-                    "Atenção: esse procedimento pode travar o banco de dados (bloqueios/locks na tabela) " +
-                    "durante a execução.",
-                    "Confirmar Rebuild", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
+            _ = AgirNoBancoCarregadoAsync(carga,
+                $"Confirma o REBUILD do índice \"{indice.NomeIndice}\" na tabela \"{indice.NomeTabela}\"?\n\n" +
+                "Atenção: esse procedimento pode travar o banco de dados (bloqueios/locks na tabela) " +
+                "durante a execução.",
+                "Confirmar Rebuild",
+                async banco =>
                 {
-                    return;
-                }
-
-                await ExecutarManutencaoIndiceAsync($"Rebuild — {indice.NomeTabela}.{indice.NomeIndice}",
-                    (progresso, ct) => _moduloIndices.ReconstruirIndiceAsync(indice.NomeTabela, indice.NomeIndice, BancoAtual(), progresso, ct));
-                await CarregarAsync();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                btnRebuildIndividual.Enabled = true;
-            }
+                    await ExecutarManutencaoIndiceAsync($"Rebuild — {indice.NomeTabela}.{indice.NomeIndice}",
+                        (progresso, ct) => _moduloIndices.ReconstruirIndiceAsync(indice.NomeTabela, indice.NomeIndice, banco, progresso, ct));
+                    await CarregarAsync();
+                });
         };
 
-        btnReorganizeIndividual.Click += async (_, _) =>
+        btnReorganizeIndividual.Click += (_, _) =>
         {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnReorganizeIndividual.Enabled = false;
-            try
+            if (ObterIndiceSelecionado() is not { } indice)
             {
-                var indice = ObterIndiceSelecionado();
-                if (indice is null)
-                {
-                    return;
-                }
+                return;
+            }
 
-                var confirmacao = MessageBox.Show(this,
-                    $"Confirma o REORGANIZE do índice \"{indice.NomeIndice}\" na tabela \"{indice.NomeTabela}\"?\n\n" +
-                    "Atenção: esse procedimento pode travar o banco de dados (bloqueios/locks na tabela) " +
-                    "durante a execução.",
-                    "Confirmar Reorganize", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
+            _ = AgirNoBancoCarregadoAsync(carga,
+                $"Confirma o REORGANIZE do índice \"{indice.NomeIndice}\" na tabela \"{indice.NomeTabela}\"?\n\n" +
+                "Atenção: esse procedimento pode travar o banco de dados (bloqueios/locks na tabela) " +
+                "durante a execução.",
+                "Confirmar Reorganize",
+                async banco =>
                 {
-                    return;
-                }
-
-                await ExecutarManutencaoIndiceAsync($"Reorganize — {indice.NomeTabela}.{indice.NomeIndice}",
-                    (progresso, ct) => _moduloIndices.ReorganizarIndiceAsync(indice.NomeTabela, indice.NomeIndice, BancoAtual(), progresso, ct));
-                await CarregarAsync();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                btnReorganizeIndividual.Enabled = true;
-            }
+                    await ExecutarManutencaoIndiceAsync($"Reorganize — {indice.NomeTabela}.{indice.NomeIndice}",
+                        (progresso, ct) => _moduloIndices.ReorganizarIndiceAsync(indice.NomeTabela, indice.NomeIndice, banco, progresso, ct));
+                    await CarregarAsync();
+                });
         };
 
         // Ações em lote também usam a tabela de CADA linha (Modulo_Indices já
-        // faz isso internamente, lendo IndiceFragmentacaoDto.NomeTabela) —
-        // aqui só precisamos garantir que existe algo carregado.
-        btnRebuildTodos.Click += async (_, _) =>
+        // faz isso internamente, lendo IndiceFragmentacaoDto.NomeTabela). A
+        // lista é copiada antes da pergunta: o filtro não muda o que foi confirmado.
+        List<IndiceFragmentacaoDto>? CopiarListaVisivel()
         {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnRebuildTodos.Enabled = false;
-            try
+            if (listaVisivel.Count > 0)
             {
-                if (listaVisivel.Count == 0)
-                {
-                    MessageBox.Show(this, "Carregue os índices primeiro.", "SQL Rocket",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
+                return listaVisivel.ToList();
+            }
 
-                var confirmacao = MessageBox.Show(this,
-                    $"Confirma o REBUILD de TODOS os índices com fragmentação acima de 30% ({listaVisivel.Count} " +
-                    "índice(s) carregado(s) na lista)?\n\n" +
-                    "Atenção: esse procedimento pode travar o banco de dados (bloqueios/locks nas tabelas) " +
-                    "durante a execução e pode levar bastante tempo.",
-                    "Confirmar Rebuild em Lote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
-                {
-                    return;
-                }
+            MessageBox.Show(this, "Carregue os índices primeiro.", "SQL Rocket",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return null;
+        }
 
-                await ExecutarManutencaoIndiceAsync("Rebuild de todos os índices > 30%",
-                    (progresso, ct) => _moduloIndices.ReconstruirTodosAcimaDoLimiarAsync(listaVisivel, BancoAtual(), progresso, ct));
-                await CarregarAsync();
-            }
-            catch (Exception ex)
+        btnRebuildTodos.Click += (_, _) =>
+        {
+            if (CopiarListaVisivel() is not { } lista)
             {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
             }
-            finally
-            {
-                btnRebuildTodos.Enabled = true;
-            }
+
+            _ = AgirNoBancoCarregadoAsync(carga,
+                $"Confirma o REBUILD de TODOS os índices com fragmentação acima de 30% ({lista.Count} " +
+                "índice(s) carregado(s) na lista)?\n\n" +
+                "Atenção: esse procedimento pode travar o banco de dados (bloqueios/locks nas tabelas) " +
+                "durante a execução e pode levar bastante tempo.",
+                "Confirmar Rebuild em Lote",
+                async banco =>
+                {
+                    await ExecutarManutencaoIndiceAsync("Rebuild de todos os índices > 30%",
+                        (progresso, ct) => _moduloIndices.ReconstruirTodosAcimaDoLimiarAsync(lista, banco, progresso, ct));
+                    await CarregarAsync();
+                });
         };
 
-        btnReorganizeTodos.Click += async (_, _) =>
+        btnReorganizeTodos.Click += (_, _) =>
         {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnReorganizeTodos.Enabled = false;
-            try
+            if (CopiarListaVisivel() is not { } lista)
             {
-                if (listaVisivel.Count == 0)
-                {
-                    MessageBox.Show(this, "Carregue os índices primeiro.", "SQL Rocket",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
+                return;
+            }
 
-                var confirmacao = MessageBox.Show(this,
-                    $"Confirma o REORGANIZE de TODOS os índices com fragmentação entre 5% e 30% ({listaVisivel.Count} " +
-                    "índice(s) carregado(s) na lista)?\n\n" +
-                    "Atenção: esse procedimento pode travar o banco de dados (bloqueios/locks nas tabelas) " +
-                    "durante a execução e pode levar bastante tempo.",
-                    "Confirmar Reorganize em Lote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
+            _ = AgirNoBancoCarregadoAsync(carga,
+                $"Confirma o REORGANIZE de TODOS os índices com fragmentação entre 5% e 30% ({lista.Count} " +
+                "índice(s) carregado(s) na lista)?\n\n" +
+                "Atenção: esse procedimento pode travar o banco de dados (bloqueios/locks nas tabelas) " +
+                "durante a execução e pode levar bastante tempo.",
+                "Confirmar Reorganize em Lote",
+                async banco =>
                 {
-                    return;
-                }
-
-                await ExecutarManutencaoIndiceAsync("Reorganize de todos os índices 5% – 30%",
-                    (progresso, ct) => _moduloIndices.ReorganizarTodosNoLimiarAsync(listaVisivel, BancoAtual(), progresso, ct));
-                await CarregarAsync();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                btnReorganizeTodos.Enabled = true;
-            }
+                    await ExecutarManutencaoIndiceAsync("Reorganize de todos os índices 5% – 30%",
+                        (progresso, ct) => _moduloIndices.ReorganizarTodosNoLimiarAsync(lista, banco, progresso, ct));
+                    await CarregarAsync();
+                });
         };
 
-        // "Atualizar Estatísticas" agora é opcional igual ao Carregar Índices:
-        // com uma tabela informada, atualiza só ela; em branco, atualiza (com
-        // WITH FULLSCAN) todas as tabelas do banco atual — ver
+        // "Atualizar Estatísticas" é opcional igual ao Carregar Índices: com uma
+        // tabela informada, atualiza só ela; em branco, atualiza (com WITH
+        // FULLSCAN) todas as tabelas do banco carregado — ver
         // Modulo_Indices.AtualizarEstatisticasAsync.
-        btnAtualizarEstatisticas.Click += async (_, _) =>
+        btnAtualizarEstatisticas.Click += (_, _) =>
         {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnAtualizarEstatisticas.Enabled = false;
-            try
-            {
-                var tabela = cmbTabela.Text.Trim();
-                var titulo = string.IsNullOrWhiteSpace(tabela)
-                    ? "Atualizar estatísticas — todas as tabelas do banco"
-                    : $"Atualizar estatísticas — {tabela}";
+            var tabela = cmbTabela.Text.Trim();
+            var titulo = string.IsNullOrWhiteSpace(tabela)
+                ? "Atualizar estatísticas — todas as tabelas do banco"
+                : $"Atualizar estatísticas — {tabela}";
 
-                var confirmacao = MessageBox.Show(this,
-                    (string.IsNullOrWhiteSpace(tabela)
-                        ? "Confirma a atualização de estatísticas (WITH FULLSCAN) de TODAS as tabelas do banco?"
-                        : $"Confirma a atualização de estatísticas (WITH FULLSCAN) da tabela \"{tabela}\"?") +
-                    "\n\nAtenção: esse procedimento pode travar o banco de dados (bloqueios/locks nas tabelas) " +
-                    "durante a execução e pode levar bastante tempo.",
-                    "Confirmar Atualização de Estatísticas", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
-                {
-                    return;
-                }
+            // Aviso específico de UPDATE STATISTICS — nada de REBUILD/
+            // REORGANIZE aqui, então não faz sentido usar o aviso padrão
+            // (que fala em "índice reconstruído/reorganizado").
+            var avisoEstatisticas = string.IsNullOrWhiteSpace(tabela)
+                ? "Atenção: cancelar não corrompe dados (UPDATE STATISTICS é uma operação segura), mas a " +
+                  "tabela em atualização no momento do cancelamento pode ficar com estatísticas parcialmente " +
+                  "atualizadas, e as tabelas seguintes da lista não serão atualizadas."
+                : "Atenção: cancelar não corrompe dados (UPDATE STATISTICS é uma operação segura), mas a " +
+                  "tabela pode ficar com estatísticas parcialmente atualizadas até uma nova execução.";
 
-                // Aviso específico de UPDATE STATISTICS — nada de REBUILD/
-                // REORGANIZE aqui, então não faz sentido usar o aviso padrão
-                // (que fala em "índice reconstruído/reorganizado").
-                var avisoEstatisticas = string.IsNullOrWhiteSpace(tabela)
-                    ? "Atenção: cancelar não corrompe dados (UPDATE STATISTICS é uma operação segura), mas a " +
-                      "tabela em atualização no momento do cancelamento pode ficar com estatísticas parcialmente " +
-                      "atualizadas, e as tabelas seguintes da lista não serão atualizadas."
-                    : "Atenção: cancelar não corrompe dados (UPDATE STATISTICS é uma operação segura), mas a " +
-                      "tabela pode ficar com estatísticas parcialmente atualizadas até uma nova execução.";
-
-                await ExecutarManutencaoIndiceAsync(titulo,
+            _ = AgirNoBancoCarregadoAsync(carga,
+                (string.IsNullOrWhiteSpace(tabela)
+                    ? "Confirma a atualização de estatísticas (WITH FULLSCAN) de TODAS as tabelas do banco?"
+                    : $"Confirma a atualização de estatísticas (WITH FULLSCAN) da tabela \"{tabela}\"?") +
+                "\n\nAtenção: esse procedimento pode travar o banco de dados (bloqueios/locks nas tabelas) " +
+                "durante a execução e pode levar bastante tempo.",
+                "Confirmar Atualização de Estatísticas",
+                banco => ExecutarManutencaoIndiceAsync(titulo,
                     (progresso, ct) => _moduloIndices.AtualizarEstatisticasAsync(
-                        string.IsNullOrWhiteSpace(tabela) ? null : tabela, BancoAtual(), progresso, ct),
-                    avisoEstatisticas);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                btnAtualizarEstatisticas.Enabled = true;
-            }
+                        string.IsNullOrWhiteSpace(tabela) ? null : tabela, banco, progresso, ct),
+                    avisoEstatisticas));
         };
 
         AtualizarContadores(dadosCarregados);
@@ -3819,8 +3783,6 @@ public partial class Menu_Raiz : Form
 
         DefinirConteudo(cartao);
 
-        string? BancoAtual() => string.IsNullOrWhiteSpace(cmbBanco.Text) ? null : cmbBanco.Text.Trim();
-
         // Token desta página (ver _ctsPaginaAtiva) — copiado por VALOR. Só
         // entra em consultas de LEITURA; rebuild/reorganize continuam com o
         // CTS próprio de ExecutarManutencaoIndiceAsync.
@@ -3838,21 +3800,57 @@ public partial class Menu_Raiz : Form
             lblStatus.Text = mensagem;
         }
 
+        var carga = new CargaDoBanco(cmbBanco, ServidorDaConexao);
+
+        // Único lugar que liga ou desliga o que grava.
+        void AtualizarBotoes() => btnRebuild.Enabled = btnReorganize.Enabled = carga.Pronta;
+
+        carga.AcaoMudou += AtualizarBotoes;
+        carga.Descartada += () =>
+        {
+            grid.DataSource = null;
+            lblStatus.ForeColor = CorTextoSecundario;
+            lblStatus.Text = "Clique em Carregar.";
+            AtualizarBotoes();
+        };
+        AtualizarBotoes();
+
         async Task CarregarDadosAsync()
         {
+            if (tokenPagina.IsCancellationRequested)
+            {
+                return;
+            }
+
             btnCarregar.Enabled = false;
             Cursor = Cursors.WaitCursor;
-            lblStatus.ForeColor = CorTextoSecundario;
+            carga.Descartar();
             lblStatus.Text = "Carregando...";
+            int? pedido = null;
+
+            // Verdadeiro quando a resposta já não interessa: saiu da página ou mudou o banco.
+            bool Atrasada() => tokenPagina.IsCancellationRequested || lblStatus.IsDisposed
+                || pedido is int p && carga.Atrasada(p);
+
             try
             {
-                var dados = await _moduloIndices.ObterIndicesMaisUtilizadosAsync(BancoAtual(), tokenPagina);
-                if (tokenPagina.IsCancellationRequested || lblStatus.IsDisposed)
+                await PreencherBancoDaConexaoAsync(cmbBanco, tokenPagina);
+                if (Atrasada())
+                {
+                    return;
+                }
+
+                pedido = carga.Descartar();
+                var alvo = carga.Selecionado;
+                lblStatus.Text = "Carregando...";
+                var dados = await _moduloIndices.ObterIndicesMaisUtilizadosAsync(alvo.Banco, tokenPagina);
+                if (Atrasada())
                 {
                     return;
                 }
 
                 grid.DataSource = dados;
+                carga.Concluir(alvo);
                 lblStatus.ForeColor = CorTextoSecundario;
                 lblStatus.Text = $"{dados.Count} índice(s) encontrado(s).";
             }
@@ -3862,12 +3860,11 @@ public partial class Menu_Raiz : Form
             }
             catch (Exception ex)
             {
-                if (tokenPagina.IsCancellationRequested || lblStatus.IsDisposed)
+                if (Atrasada())
                 {
                     return;
                 }
 
-                grid.DataSource = null;
                 lblStatus.ForeColor = Color.FromArgb(196, 55, 55);
                 lblStatus.Text = ObterMensagemAmigavel(ex);
             }
@@ -3875,6 +3872,10 @@ public partial class Menu_Raiz : Form
             {
                 Cursor = Cursors.Default;
                 btnCarregar.Enabled = true;
+                if (!grid.IsDisposed)
+                {
+                    AtualizarBotoes();
+                }
             }
         }
 
@@ -3892,98 +3893,62 @@ public partial class Menu_Raiz : Form
             return null;
         }
 
-        btnRebuild.Click += async (_, _) =>
+        btnRebuild.Click += (_, _) =>
         {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnRebuild.Enabled = false;
-            try
+            if (ObterIndiceSelecionado() is not { } indice)
             {
-                var indice = ObterIndiceSelecionado();
-                if (indice is null)
+                return;
+            }
+
+            _ = AgirNoBancoCarregadoAsync(carga,
+                $"Tem certeza que deseja reconstruir (Rebuild) o índice \"{indice.NomeIndice}\" da tabela \"{indice.NomeTabela}\"?" +
+                "\n\nAtenção: esse procedimento pode demorar e deixar o banco de dados com lentidão enquanto " +
+                "estiver em andamento.",
+                "Confirmar Rebuild",
+                async banco =>
                 {
-                    return;
-                }
-
-                var confirmar = MessageBox.Show(this,
-                    $"Tem certeza que deseja reconstruir (Rebuild) o índice \"{indice.NomeIndice}\" da tabela \"{indice.NomeTabela}\"?" +
-                    "\n\nAtenção: esse procedimento pode demorar e deixar o banco de dados com lentidão enquanto " +
-                    "estiver em andamento.",
-                    "Confirmar Rebuild", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-
-                if (confirmar != DialogResult.Yes)
-                {
-                    return;
-                }
-
-                await ExecutarManutencaoIndiceAsync($"Rebuild — {indice.NomeTabela}.{indice.NomeIndice}",
-                    (progresso, ct) => _moduloIndices.ReconstruirIndiceAsync(indice.NomeTabela, indice.NomeIndice, BancoAtual(), progresso, ct),
-                    "Atenção: reconstruir um índice pode demorar e deixar o banco de dados com lentidão enquanto " +
-                    "estiver em andamento, especialmente em tabelas grandes. Evite cancelar com a operação em " +
-                    "andamento — o índice pode ficar em estado inconsistente ou incompleto.");
-
-                await CarregarDadosAsync();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                btnRebuild.Enabled = true;
-            }
+                    await ExecutarManutencaoIndiceAsync($"Rebuild — {indice.NomeTabela}.{indice.NomeIndice}",
+                        (progresso, ct) => _moduloIndices.ReconstruirIndiceAsync(indice.NomeTabela, indice.NomeIndice, banco, progresso, ct),
+                        "Atenção: reconstruir um índice pode demorar e deixar o banco de dados com lentidão enquanto " +
+                        "estiver em andamento, especialmente em tabelas grandes. Evite cancelar com a operação em " +
+                        "andamento — o índice pode ficar em estado inconsistente ou incompleto.");
+                    await CarregarDadosAsync();
+                });
         };
 
-        btnReorganize.Click += async (_, _) =>
+        btnReorganize.Click += (_, _) =>
         {
-            // Trava contra duplo clique: o botão é desabilitado ANTES da
-            // confirmação, para que um segundo clique não abra um segundo
-            // diálogo nem dispare a mesma operação destrutiva duas vezes em
-            // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnReorganize.Enabled = false;
-            try
+            if (ObterIndiceSelecionado() is not { } indice)
             {
-                var indice = ObterIndiceSelecionado();
-                if (indice is null)
+                return;
+            }
+
+            _ = AgirNoBancoCarregadoAsync(carga,
+                $"Tem certeza que deseja reorganizar (Reorganize) o índice \"{indice.NomeIndice}\" da tabela \"{indice.NomeTabela}\"?" +
+                "\n\nAtenção: esse procedimento pode demorar e deixar o banco de dados com lentidão enquanto " +
+                "estiver em andamento.",
+                "Confirmar Reorganize",
+                async banco =>
                 {
-                    return;
-                }
-
-                var confirmar = MessageBox.Show(this,
-                    $"Tem certeza que deseja reorganizar (Reorganize) o índice \"{indice.NomeIndice}\" da tabela \"{indice.NomeTabela}\"?" +
-                    "\n\nAtenção: esse procedimento pode demorar e deixar o banco de dados com lentidão enquanto " +
-                    "estiver em andamento.",
-                    "Confirmar Reorganize", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-
-                if (confirmar != DialogResult.Yes)
-                {
-                    return;
-                }
-
-                await ExecutarManutencaoIndiceAsync($"Reorganize — {indice.NomeTabela}.{indice.NomeIndice}",
-                    (progresso, ct) => _moduloIndices.ReorganizarIndiceAsync(indice.NomeTabela, indice.NomeIndice, BancoAtual(), progresso, ct),
-                    "Atenção: reorganizar um índice pode demorar e deixar o banco de dados com lentidão enquanto " +
-                    "estiver em andamento, especialmente em tabelas grandes. Evite cancelar com a operação em " +
-                    "andamento — o índice pode ficar em estado inconsistente ou incompleto.");
-
-                await CarregarDadosAsync();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                btnReorganize.Enabled = true;
-            }
+                    await ExecutarManutencaoIndiceAsync($"Reorganize — {indice.NomeTabela}.{indice.NomeIndice}",
+                        (progresso, ct) => _moduloIndices.ReorganizarIndiceAsync(indice.NomeTabela, indice.NomeIndice, banco, progresso, ct),
+                        "Atenção: reorganizar um índice pode demorar e deixar o banco de dados com lentidão enquanto " +
+                        "estiver em andamento, especialmente em tabelas grandes. Evite cancelar com a operação em " +
+                        "andamento — o índice pode ficar em estado inconsistente ou incompleto.");
+                    await CarregarDadosAsync();
+                });
         };
 
         // Combo "Banco de Dados": helper único compartilhado pelas seis telas
         // que têm esse combo (ver PreencherComboBancosAsync).
-        _ = PreencherComboBancosAsync(cmbBanco, ReportarFalhaCombo, tokenPagina);
-        _ = CarregarDadosAsync();
+        _ = CarregarAoAbrirAsync();
+
+        // A lista de bancos vem antes dos dados, e não ao mesmo tempo.
+        async Task CarregarAoAbrirAsync()
+        {
+            await PreencherComboBancosAsync(cmbBanco, ReportarFalhaCombo, tokenPagina);
+            await CarregarDadosAsync();
+        }
     }
 
     /// <summary>
@@ -6133,9 +6098,58 @@ public partial class Menu_Raiz : Form
             return pedido;
         }
 
+        /// <summary>A tela religa ou desliga os botões aqui.</summary>
+        public event Action? AcaoMudou;
+
+        private bool _emAcao;
+
+        public bool EmAcao
+        {
+            get => _emAcao;
+            set { _emAcao = value; AcaoMudou?.Invoke(); }
+        }
+
+        /// <summary>Há dados carregados e nenhuma ação em andamento.</summary>
+        public bool Pronta => Carregado is not null && !EmAcao;
+
         public bool Atrasada(int pedido) => pedido != _pedido;
 
         public void Concluir(AlvoDaTela alvo) => Carregado = alvo;
+    }
+
+    /// <summary>
+    /// Caminho das ações de Fragmentação e Mais utilizados: confere, pergunta,
+    /// confere de novo e executa no banco carregado.
+    /// </summary>
+    private async Task AgirNoBancoCarregadoAsync(CargaDoBanco carga, string mensagem, string titulo,
+        Func<string, Task> executar)
+    {
+        if (carga.EmAcao || !AlvoConfere(carga.Carregado, carga.Selecionado))
+        {
+            return;
+        }
+
+        var banco = carga.Carregado!.Banco!;
+        carga.EmAcao = true;
+        try
+        {
+            if (!ConfirmacaoDestrutiva.Perguntar(this, _conectarSql.ConfiguracaoAtual, banco, mensagem, titulo)
+                // A tela pode ter mudado com a confirmação aberta.
+                || !AlvoConfere(carga.Carregado, carga.Selecionado))
+            {
+                return;
+            }
+
+            await executar(banco);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            carga.EmAcao = false;
+        }
     }
 
     /// <summary>
