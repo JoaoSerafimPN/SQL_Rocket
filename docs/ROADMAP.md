@@ -37,7 +37,7 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
     Comparador quando o lado alterado for a conexão principal (o servidor de destino fica no 1.4).
   - Na Limpeza, com o campo do banco vazio, recusar a exclusão em vez de usar o banco do login.
   - Teste automático da regra que compara o carregado com o selecionado, e passos no teste manual.
-  - *Código pronto; os testes em servidor ainda não foram feitos (passos 17 a 20 do roteiro no fim deste arquivo).*
+  - *Código pronto. Os testes principais passaram em servidor de verdade (localhost), em 31/12/2026: passos 18, 70, 71, 82 e 86 do teste manual (`docs/planos/teste-manual.md`, arquivo local). O passo 86 passou só na escala de Windows usada pelo João. O restante dos testes segue pendente (passos 17 a 20 do roteiro no fim deste arquivo).*
 - [x] **1.7 Nada perdido em silêncio e dicas soltas.** *Fazer antes do 1.3 (versão 1.1.0).*
   - Comparador de Índices: filtro, fill factor, compressão, filegroup e as outras opções entram na comparação e
     na recriação. O que não der para preservar é recusado, com o motivo, inclusive quando o filegroup ou a
@@ -48,7 +48,7 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   - Editor: a confirmação de comando crítico mostra os bancos atingidos em todos os ambientes.
   - Dicas de células que ficam soltas na tela depois de trocar de página.
   - Corrigir duas frases antigas da documentação técnica.
-  - *Código pronto; os testes em servidor e na tela ainda não foram feitos (passos 21 a 25 do roteiro no fim deste arquivo).*
+  - *Código pronto. Os testes principais passaram em servidor de verdade (localhost), em 31/12/2026: passos 10, 11, 12, 16, 32, 37, 39, 72, 74, 77, 80 e 91 do teste manual (`docs/planos/teste-manual.md`, arquivo local). O restante dos testes em servidor e na tela segue pendente (passos 21 a 25 do roteiro no fim deste arquivo).*
 - [ ] **1.3 Versão 1.1.0:** atualizar os dois `.csproj`, `installer/Product.wxs`, a tela Sobre e
   o manual; gerar o instalador e publicar em Releases no GitHub.
   - *Conferir antes de gerar o instalador (testes do editor que ainda não foram feitos):* tabela
