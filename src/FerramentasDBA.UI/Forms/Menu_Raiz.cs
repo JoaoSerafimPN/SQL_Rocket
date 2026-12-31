@@ -8309,30 +8309,84 @@ public partial class Menu_Raiz : Form
             lblStatusShrink.Text = mensagem;
         }
 
-        async Task AtualizarTabelaSelecionadaAsync()
-        {
-            var tabela = cmbTabelaSelecionada.SelectedItem as string;
+        // O que está nas grades veio deste alvo; é contra ele que se compara antes de excluir ou encolher.
+        AlvoDaTela? carregado = null;
+        var bancoNaTela = BancoAtual();
+        var pedidoAtual = 0;       // muda quando o banco muda: o carregamento em andamento deixa de valer
+        var pedidoTabela = 0;      // idem para os dados da tabela escolhida
 
+        AlvoDaTela Selecionado() => new(ServidorDaConexao, BancoAtual() ?? string.Empty);
+
+        // Único lugar que liga ou desliga os seis botões.
+        void AtualizarBotoes()
+        {
+            var pronto = carregado is not null;
+            var comTabela = pronto && cmbTabelaSelecionada.SelectedItem is string;
+
+            btnShrinkLog.Enabled = btnShrinkBanco.Enabled = pronto;
+            btnExcluirPorData.Enabled = btnExcluirUmPorData.Enabled = comTabela && cmbColunaData.SelectedItem is string;
+            btnExcluirPorId.Enabled = btnExcluirUmPorId.Enabled = comTabela && chavePrimariaAtual is not null
+                && Modulo_Manutencao.EhTipoNumericoInteiro(chavePrimariaAtual.TipoDado);
+        }
+
+        void LimparDadosDaTabela()
+        {
+            pedidoTabela++;
             gridPrimeiroUltimo.DataSource = null;
             chavePrimariaAtual = null;
             cmbColunaData.Items.Clear();
-            btnExcluirPorData.Enabled = false;
-            btnExcluirPorId.Enabled = false;
+            lblChavePrimaria.Text = "Selecione uma tabela para ver a chave primária.";
+            lblChavePrimaria.ForeColor = CorTextoSecundario;
+            lblStatusData.Text = "Selecione uma tabela com colunas de data/hora para habilitar esta limpeza.";
+            lblStatusData.ForeColor = CorTextoSecundario;
+            lblChaveDetectadaLimpeza.Text = "Selecione uma tabela com chave primária simples e numérica para habilitar esta limpeza.";
+            lblChaveDetectadaLimpeza.ForeColor = CorTextoSecundario;
+            AtualizarBotoes();
+        }
 
-            if (string.IsNullOrWhiteSpace(tabela))
+        void DescartarTela()
+        {
+            pedidoAtual++;
+            carregado = null;
+            gridTop25.DataSource = null;
+            cmbTabelaSelecionada.Items.Clear();
+            LimparDadosDaTabela();
+            lblStatusShrink.ForeColor = CorTextoSecundario;
+            lblStatusShrink.Text = "Clique em Carregar.";
+        }
+
+        void ConferirBanco()
+        {
+            var banco = BancoAtual();
+            if (banco == bancoNaTela)
             {
-                lblChavePrimaria.Text = "Selecione uma tabela para ver a chave primária.";
-                lblStatusData.Text = "Selecione uma tabela com colunas de data/hora para habilitar esta limpeza.";
-                lblChaveDetectadaLimpeza.Text = "Selecione uma tabela com chave primária simples e numérica para habilitar esta limpeza.";
                 return;
             }
 
-            var banco = BancoAtual();
+            bancoNaTela = banco;
+            DescartarTela();
+        }
+
+        async Task AtualizarTabelaSelecionadaAsync()
+        {
+            var tabela = cmbTabelaSelecionada.SelectedItem as string;
+            LimparDadosDaTabela();
+
+            if (string.IsNullOrWhiteSpace(tabela) || carregado is null)
+            {
+                return;
+            }
+
+            var banco = carregado.Banco;
+            var pedido = pedidoTabela;
+
+            // Verdadeiro quando a resposta já não interessa: saiu da página, ou mudou a tabela ou o banco.
+            bool Atrasada() => tokenPagina.IsCancellationRequested || lblChavePrimaria.IsDisposed || pedido != pedidoTabela;
 
             try
             {
                 var chavePrimaria = await _moduloManutencao.ObterChavePrimariaAsync(tabela, banco, tokenPagina);
-                if (tokenPagina.IsCancellationRequested || lblChavePrimaria.IsDisposed)
+                if (Atrasada())
                 {
                     return;
                 }
@@ -8343,7 +8397,7 @@ public partial class Menu_Raiz : Form
                     lblChavePrimaria.Text = $"Chave primária: {chavePrimariaAtual.NomeColuna} ({chavePrimariaAtual.TipoDado}).";
 
                     var primeiroUltimo = await _moduloManutencao.ObterPrimeiroUltimoRegistroAsync(tabela, chavePrimariaAtual.NomeColuna, banco, tokenPagina);
-                    if (tokenPagina.IsCancellationRequested || gridPrimeiroUltimo.IsDisposed)
+                    if (Atrasada())
                     {
                         return;
                     }
@@ -8353,8 +8407,6 @@ public partial class Menu_Raiz : Form
                     if (Modulo_Manutencao.EhTipoNumericoInteiro(chavePrimariaAtual.TipoDado))
                     {
                         lblChaveDetectadaLimpeza.Text = $"Chave primária \"{chavePrimariaAtual.NomeColuna}\" ({chavePrimariaAtual.TipoDado}) pronta para uso.";
-                        lblChaveDetectadaLimpeza.ForeColor = CorTextoSecundario;
-                        btnExcluirPorId.Enabled = true;
                     }
                     else
                     {
@@ -8374,7 +8426,7 @@ public partial class Menu_Raiz : Form
                 }
 
                 var colunasData = await _moduloManutencao.ObterColunasDataAsync(tabela, banco, tokenPagina);
-                if (tokenPagina.IsCancellationRequested || cmbColunaData.IsDisposed)
+                if (Atrasada())
                 {
                     return;
                 }
@@ -8383,9 +8435,7 @@ public partial class Menu_Raiz : Form
                 if (colunasData.Count > 0)
                 {
                     cmbColunaData.SelectedIndex = 0;
-                    btnExcluirPorData.Enabled = true;
                     lblStatusData.Text = $"{colunasData.Count} coluna(s) de data/hora encontrada(s) nesta tabela.";
-                    lblStatusData.ForeColor = CorTextoSecundario;
                 }
                 else
                 {
@@ -8399,7 +8449,7 @@ public partial class Menu_Raiz : Form
             }
             catch (Exception ex)
             {
-                if (tokenPagina.IsCancellationRequested || lblChavePrimaria.IsDisposed)
+                if (Atrasada())
                 {
                     return;
                 }
@@ -8407,34 +8457,46 @@ public partial class Menu_Raiz : Form
                 lblChavePrimaria.Text = ObterMensagemAmigavel(ex);
                 lblChavePrimaria.ForeColor = Color.FromArgb(196, 55, 55);
             }
+
+            AtualizarBotoes();
         }
 
         async Task CarregarTudoAsync()
         {
             var banco = BancoAtual();
+            if (banco is null)
+            {
+                MessageBox.Show(this, "Escolha o banco de dados.", "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            bancoNaTela = banco;
+            DescartarTela();
+            var pedido = pedidoAtual;
+            var alvo = Selecionado();
+
+            bool Atrasada() => tokenPagina.IsCancellationRequested || gridTop25.IsDisposed || pedido != pedidoAtual;
 
             btnCarregarTudo.Enabled = false;
             Cursor = Cursors.WaitCursor;
-            lblStatusShrink.ForeColor = CorTextoSecundario;
             lblStatusShrink.Text = "Carregando...";
             try
             {
                 var top25 = await _moduloManutencao.ObterTop25MaioresTabelasAsync(banco, tokenPagina);
-                if (tokenPagina.IsCancellationRequested || gridTop25.IsDisposed)
+                if (Atrasada())
+                {
+                    return;
+                }
+
+                var tabelas = await _moduloIndices.ObterNomesTabelasAsync(banco, tokenPagina);
+                if (Atrasada())
                 {
                     return;
                 }
 
                 gridTop25.DataSource = top25;
-
-                var tabelas = await _moduloIndices.ObterNomesTabelasAsync(banco, tokenPagina);
-                if (tokenPagina.IsCancellationRequested || cmbTabelaSelecionada.IsDisposed)
-                {
-                    return;
-                }
-
-                cmbTabelaSelecionada.Items.Clear();
                 cmbTabelaSelecionada.Items.AddRange(tabelas.ToArray());
+                carregado = alvo;
 
                 lblStatusShrink.Text = $"{top25.Count} tabela(s) na grade acima — {tabelas.Count} tabela(s) disponível(is) no seletor.";
             }
@@ -8444,12 +8506,11 @@ public partial class Menu_Raiz : Form
             }
             catch (Exception ex)
             {
-                if (tokenPagina.IsCancellationRequested || lblStatusShrink.IsDisposed)
+                if (Atrasada())
                 {
                     return;
                 }
 
-                gridTop25.DataSource = null;
                 lblStatusShrink.ForeColor = Color.FromArgb(196, 55, 55);
                 lblStatusShrink.Text = ObterMensagemAmigavel(ex);
             }
@@ -8457,11 +8518,18 @@ public partial class Menu_Raiz : Form
             {
                 Cursor = Cursors.Default;
                 btnCarregarTudo.Enabled = true;
+                if (!gridTop25.IsDisposed)
+                {
+                    AtualizarBotoes();
+                }
             }
         }
 
         btnCarregarTudo.Click += (_, _) => _ = CarregarTudoAsync();
         cmbTabelaSelecionada.SelectedIndexChanged += (_, _) => _ = AtualizarTabelaSelecionadaAsync();
+        // Digitado ou escolhido na lista: os dois mudam o texto.
+        cmbBanco.TextChanged += (_, _) => ConferirBanco();
+        AtualizarBotoes();
 
         btnShrinkLog.Click += async (_, _) =>
         {
@@ -8495,7 +8563,7 @@ public partial class Menu_Raiz : Form
             }
             finally
             {
-                btnShrinkLog.Enabled = true;
+                AtualizarBotoes();
             }
         };
 
@@ -8529,7 +8597,7 @@ public partial class Menu_Raiz : Form
             }
             finally
             {
-                btnShrinkBanco.Enabled = true;
+                AtualizarBotoes();
             }
         };
 
@@ -8587,7 +8655,7 @@ public partial class Menu_Raiz : Form
             }
             finally
             {
-                btnExcluirPorData.Enabled = true;
+                AtualizarBotoes();
             }
         };
 
@@ -8693,7 +8761,7 @@ public partial class Menu_Raiz : Form
             }
             finally
             {
-                btnExcluirPorId.Enabled = true;
+                AtualizarBotoes();
             }
         };
 
@@ -10991,7 +11059,8 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
-            combo.Items.Clear();
+            // Sem Items.Clear: o combo chega vazio, e limpar apagaria o nome que o
+            // usuário já tivesse digitado enquanto a consulta rodava.
             combo.Items.AddRange(bancos.ToArray());
         }
         catch (OperationCanceledException)
