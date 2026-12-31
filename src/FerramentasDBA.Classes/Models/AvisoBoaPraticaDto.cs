@@ -17,6 +17,9 @@ public sealed class AvisoBoaPraticaDto
     public string Problema { get; set; } = string.Empty;
     public string Recomendacao { get; set; } = string.Empty;
 
+    /// <summary>Banco atingido, preenchido nos avisos críticos. Nulo = o banco da aba.</summary>
+    public string? Banco { get; set; }
+
     public string DescricaoSeveridade => Severidade switch
     {
         SeveridadeBoaPratica.Critico => "Crítico",

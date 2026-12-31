@@ -64,9 +64,15 @@ public static class AnalisadorBoasPraticas
         var avisos = new List<AvisoBoaPraticaDto>();
         var (comandos, ctes) = LerComandos(script);
 
+        string? bancoEmUso = null;
         foreach (var comando in comandos)
         {
-            VerificarDestrutivos(comando, avisos);
+            if (comando.Tipo == "USE")
+            {
+                bancoEmUso = NomeDeBanco(comando.Em(1)) ?? bancoEmUso;
+            }
+
+            VerificarDestrutivos(comando, bancoEmUso, avisos);
             VerificarSelect(comando, avisos);
             VerificarFiltros(comando, avisos);
             VerificarTabelas(comando, ctes, avisos);
@@ -330,7 +336,10 @@ public static class AnalisadorBoasPraticas
     // Regras
     // ----------------------------------------------------------------
 
-    private static void VerificarDestrutivos(Comando c, List<AvisoBoaPraticaDto> avisos)
+    // O banco de cada aviso é o escrito no nome; senão, o do último USE; senão
+    // nulo (o da aba). Limite: em "UPDATE p ... FROM Vendas.dbo.Pedido p" o alvo
+    // é um apelido, e vale o banco da aba.
+    private static void VerificarDestrutivos(Comando c, string? bancoEmUso, List<AvisoBoaPraticaDto> avisos)
     {
         if (c.Tipo is "UPDATE" or "DELETE" && !c.Tem("WHERE") && !c.Em(1).Eh("STATISTICS"))
         {
@@ -339,7 +348,8 @@ public static class AnalisadorBoasPraticas
             {
                 Adicionar(avisos, "BP01", SeveridadeBoaPratica.Critico, c.Linha,
                     $"{c.Tipo} sem WHERE: afeta todas as linhas da tabela.",
-                    "Inclua o WHERE. Se a intenção é mesmo a tabela inteira, execute dentro de uma transação e confira a quantidade de linhas antes do COMMIT.");
+                    "Inclua o WHERE. Se a intenção é mesmo a tabela inteira, execute dentro de uma transação e confira a quantidade de linhas antes do COMMIT.",
+                    BancoDe(LerNome(c, PosicaoDoAlvo(c), out _)) ?? bancoEmUso);
             }
         }
 
@@ -347,7 +357,8 @@ public static class AnalisadorBoasPraticas
         {
             Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
                 "TRUNCATE TABLE apaga todas as linhas da tabela.",
-                "Confirme o banco conectado e se existe backup recente antes de executar.");
+                "Confirme o banco conectado e se existe backup recente antes de executar.",
+                BancoDe(LerNome(c, 2, out _)) ?? bancoEmUso);
         }
 
         if (c.Tipo == "DROP")
@@ -360,9 +371,14 @@ public static class AnalisadorBoasPraticas
 
             if (!EhTemporaria(c.Em(i)))
             {
-                Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
-                    $"DROP {c.Em(1).Valor.ToUpperInvariant()} remove o objeto definitivamente.",
-                    "Guarde o script de criação do objeto e confirme o banco conectado antes de executar.");
+                // Objetos de bancos diferentes no mesmo DROP: um aviso para cada banco.
+                foreach (var banco in BancosDoDrop(c, i).Select(b => b ?? bancoEmUso).Distinct())
+                {
+                    Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
+                        $"DROP {c.Em(1).Valor.ToUpperInvariant()} remove o objeto definitivamente.",
+                        "Guarde o script de criação do objeto e confirme o banco conectado antes de executar.",
+                        banco);
+                }
             }
         }
 
@@ -370,7 +386,108 @@ public static class AnalisadorBoasPraticas
         {
             Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Em(drop).Linha,
                 "DROP COLUMN apaga a coluna e todos os dados dela.",
-                "Confirme que nada mais usa a coluna e que existe backup recente.");
+                "Confirme que nada mais usa a coluna e que existe backup recente.",
+                BancoDe(LerNome(c, 2, out _)) ?? bancoEmUso);
+        }
+    }
+
+    // Onde começa o nome do alvo de um UPDATE/DELETE, pulando TOP (n) e FROM.
+    private static int PosicaoDoAlvo(Comando c)
+    {
+        var i = 1;
+        if (c.Em(i).Eh("TOP"))
+        {
+            while (i < c.Itens.Count && !(c.Itens[i].Nivel == 0 && c.Em(i).Eh(")")))
+            {
+                i++;
+            }
+
+            i++;
+            if (c.Em(i).Eh("PERCENT"))
+            {
+                i++;
+            }
+        }
+
+        return c.Em(i).Eh("FROM") ? i + 1 : i;
+    }
+
+    // Banco de cada objeto de um DROP ("DROP DATABASE A, B" tem dois).
+    private static IEnumerable<string?> BancosDoDrop(Comando c, int i)
+    {
+        var indice = c.Em(1).Eh("INDEX");
+
+        // DROP INDEX ix ON Vendas.dbo.Pedido: o banco está na tabela.
+        if (indice && c.Tem("ON"))
+        {
+            for (var on = c.Posicao("ON"); on >= 0; on = c.Posicao("ON", on + 1))
+            {
+                yield return BancoDe(LerNome(c, on + 1, out _));
+            }
+
+            yield break;
+        }
+
+        while (true)
+        {
+            var partes = LerNome(c, i, out var fim);
+
+            // Em "DROP INDEX dbo.Pedido.ix" a última parte é o índice, não o objeto.
+            yield return c.Em(1).Eh("DATABASE")
+                ? NomeDeBanco(partes[0])
+                : BancoDe(partes, partesAMais: indice || c.Em(1).Eh("STATISTICS") ? 1 : 0);
+
+            if (!c.Em(fim).Eh(","))
+            {
+                yield break;
+            }
+
+            i = fim + 1;
+        }
+    }
+
+    // Lê um nome em partes; "Vendas..Pedido" tem a do meio vazia.
+    private static List<TokenSql> LerNome(Comando c, int i, out int fim)
+    {
+        var partes = new List<TokenSql> { c.Em(i) };
+        fim = i + 1;
+        while (c.Em(fim).Eh("."))
+        {
+            fim++;
+            partes.Add(c.Em(fim).Eh(".") ? default : c.Em(fim++));
+        }
+
+        return partes;
+    }
+
+    // banco.schema.objeto (ou servidor.banco.schema.objeto): o banco é a antepenúltima parte.
+    private static string? BancoDe(List<TokenSql> partes, int partesAMais = 0) =>
+        partes.Count - partesAMais >= 3 ? NomeDeBanco(partes[^(3 + partesAMais)]) : null;
+
+    // Nome sem colchetes nem aspas. Variável ou número não dizem qual é o banco.
+    private static string? NomeDeBanco(TokenSql token)
+    {
+        var valor = token.Valor;
+        if (valor is null)
+        {
+            return null;
+        }
+
+        switch (token.Tipo)
+        {
+            case TipoTokenSql.Palavra:
+                return valor;
+
+            case TipoTokenSql.IdentificadorDelimitado when valor.Length > 2:
+                var fecha = valor[^1].ToString();
+                return valor[1..^1].Replace(fecha + fecha, fecha);
+
+            case TipoTokenSql.Texto:
+                var texto = valor.TrimStart('N', 'n');
+                return texto.Length > 2 ? texto[1..^1].Replace("''", "'") : null;
+
+            default:
+                return null;
         }
     }
 
@@ -653,9 +770,10 @@ public static class AnalisadorBoasPraticas
         nome.Length >= 2 && nome[0] is '[' or '"' ? nome[1..^1] : nome;
 
     private static void Adicionar(List<AvisoBoaPraticaDto> avisos, string codigo, SeveridadeBoaPratica severidade,
-        int linha, string problema, string recomendacao) =>
+        int linha, string problema, string recomendacao, string? banco = null) =>
         avisos.Add(new AvisoBoaPraticaDto
         {
-            Codigo = codigo, Severidade = severidade, Linha = linha, Problema = problema, Recomendacao = recomendacao
+            Codigo = codigo, Severidade = severidade, Linha = linha, Problema = problema, Recomendacao = recomendacao,
+            Banco = banco
         });
 }

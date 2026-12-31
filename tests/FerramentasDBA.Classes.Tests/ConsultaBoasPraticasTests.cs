@@ -107,6 +107,53 @@ public class ConsultaBoasPraticasTests
         Assert.Empty(Codigos(sql));
     }
 
+    private static List<string?> BancosCriticos(string sql) =>
+        AnalisadorBoasPraticas.Analisar(sql)
+            .Where(a => a.Severidade == SeveridadeBoaPratica.Critico)
+            .Select(a => a.Banco)
+            .ToList();
+
+    [Theory]
+    [InlineData("DELETE FROM Vendas.dbo.Pedido", "Vendas")]
+    [InlineData("DELETE Vendas..Pedido", "Vendas")]
+    [InlineData("DELETE TOP (10) FROM Vendas.dbo.Pedido", "Vendas")]
+    [InlineData("UPDATE [Ven]]das].dbo.Pedido SET V = 0", "Ven]das")]
+    [InlineData("UPDATE Srv.Vendas.dbo.Pedido SET V = 0", "Vendas")]
+    [InlineData("TRUNCATE TABLE \"Vendas\".dbo.Pedido", "Vendas")]
+    [InlineData("DROP TABLE IF EXISTS Vendas.dbo.Pedido", "Vendas")]
+    [InlineData("DROP INDEX IX ON Vendas.dbo.Pedido", "Vendas")]
+    [InlineData("DROP DATABASE [Vendas]", "Vendas")]
+    [InlineData("ALTER TABLE Vendas.dbo.Pedido DROP COLUMN Valor", "Vendas")]
+    [InlineData("USE Vendas; DELETE FROM dbo.Pedido", "Vendas")]
+    [InlineData("USE [Vendas]\nGO\nTRUNCATE TABLE dbo.Pedido", "Vendas")]
+    [InlineData("USE Teste; USE Vendas; DELETE FROM dbo.Pedido", "Vendas")]
+    [InlineData("USE Vendas; DELETE FROM dbo.Pedido; USE Teste", "Vendas")]
+    [InlineData("USE Teste; DELETE FROM Vendas.dbo.Pedido", "Vendas")]
+    public void Critico_InformaOBancoAtingido(string sql, string banco)
+    {
+        Assert.Equal(banco, Assert.Single(BancosCriticos(sql)));
+    }
+
+    [Theory]
+    [InlineData("DELETE FROM dbo.Pedido")]
+    [InlineData("TRUNCATE TABLE Pedido")]
+    [InlineData("DROP INDEX dbo.Pedido.IX")]
+    [InlineData("DELETE FROM dbo.Pedido; USE Vendas")]
+    [InlineData("UPDATE p SET V = 0 FROM Vendas.dbo.Pedido p")]
+    public void Critico_SemBancoNoComando_FicaODaAba(string sql)
+    {
+        Assert.Null(Assert.Single(BancosCriticos(sql)));
+    }
+
+    [Theory]
+    [InlineData("DROP DATABASE Vendas, Estoque")]
+    [InlineData("DROP DATABASE IF EXISTS Vendas, [Estoque]")]
+    [InlineData("DROP TABLE Vendas.dbo.A, Vendas.dbo.B, Estoque.dbo.C")]
+    public void Drop_DeVariosBancos_UmAvisoPorBanco(string sql)
+    {
+        Assert.Equal(new[] { "Vendas", "Estoque" }, BancosCriticos(sql));
+    }
+
     [Fact]
     public void Analisar_InformaALinhaEColocaOCriticoPrimeiro()
     {

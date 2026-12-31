@@ -155,7 +155,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Aceite: em Produção, com o campo de banco vazio e sem banco no login, nada é executado; nenhum desses quatro pontos
     chama `BancoAtual()` depois da confirmação.
 
-- [ ] **7. `[sonnet]` Banco atingido por cada comando crítico**
+- [x] **7. `[sonnet]` Banco atingido por cada comando crítico**
   - Em `AvisoBoaPraticaDto`, a propriedade `string? Banco` (null = banco da aba). Em `AnalisadorBoasPraticas`, preencher nos
     avisos críticos, nesta ordem: banco escrito no nome (`Vendas.dbo.Pedido`, `Vendas..Pedido`, `DROP DATABASE Vendas`);
     senão, o último `USE` antes do comando; senão, null. Tirar colchetes e aspas do nome.
