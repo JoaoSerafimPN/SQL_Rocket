@@ -29,12 +29,12 @@
     <Product>SQL Rocket</Product>
     <AssemblyTitle>SQL Rocket</AssemblyTitle>
     <!--
-      Versão 1.0 (produção) — pedido do usuário. Define de uma vez
-      AssemblyVersion/FileVersion/InformationalVersion (aba "Detalhes" do
-      arquivo no Windows) e é a mesma versão exibida na página "Sobre" do
-      app (badge "v1.0", Menu_Raiz.MostrarPaginaSobre).
+      Define de uma vez AssemblyVersion/FileVersion/InformationalVersion (aba
+      "Detalhes" do arquivo no Windows); a página "Sobre" lê daqui. Ao mudar,
+      mude também o projeto Classes e installer/Product.wxs: o
+      build-installer.ps1 para se forem diferentes.
     -->
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

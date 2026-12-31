@@ -599,6 +599,7 @@ public partial class Menu_Raiz : Form
     private void MostrarPaginaSobre()
     {
         lblTituloPagina.Text = "Sobre > Informações do programa";
+        var versao = typeof(Menu_Raiz).Assembly.GetName().Version!.ToString(3);
 
         var cartao = CriarCartao();
 
@@ -628,14 +629,11 @@ public partial class Menu_Raiz : Form
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Margin = new Padding(0, 0, 0, 18)
         };
-        pnlBadges.Controls.Add(CriarBadge("v1.0", Color.FromArgb(47, 111, 237)));
+        pnlBadges.Controls.Add(CriarBadge($"v{versao}", Color.FromArgb(47, 111, 237)));
         pnlBadges.Controls.Add(CriarBadge(".NET 8", Color.FromArgb(81, 43, 212)));
         pnlBadges.Controls.Add(CriarBadge("WinForms", Color.FromArgb(0, 137, 123)));
         pnlBadges.Controls.Add(CriarBadge("SQL Server", Color.FromArgb(196, 55, 55)));
-        // Pedido do usuário: versão 1.0, status "produção" (era "v0.1"/"em
-        // desenvolvimento") — cor verde (mesmo tom usado em badges de
-        // status estável estilo shields.io), no lugar do cinza neutro
-        // anterior.
+        // Verde: o mesmo tom dos badges de status estável (estilo shields.io).
         pnlBadges.Controls.Add(CriarBadge("produção", Color.FromArgb(46, 160, 67)));
 
         var lblDescricao = new Label
@@ -653,6 +651,8 @@ public partial class Menu_Raiz : Form
         var lblTextoFuncionalidades = CriarTextoSecaoSobre(
             "• Consulta SQL — editor de T-SQL com abas, painel de objetos, plano de execução, exportação para CSV e " +
             "análise de boas práticas antes de executar\n" +
+            "• Ambiente da conexão — cada conexão é marcada como Desenvolvimento, Homologação ou Produção; em " +
+            "Produção, uma faixa vermelha fica no alto da tela e as operações mais arriscadas pedem o nome do banco\n" +
             "• Informações — SQL (versão/edição/collation/instância) e Servidor (nome, IP, memória, " +
             "processador, HDs, versão do Windows, domínio)\n" +
             "• Índice — Fragmentação (rebuild/reorganize individual ou em lote por limiar de fragmentação, " +
@@ -705,7 +705,7 @@ public partial class Menu_Raiz : Form
 
         var lblStatus = CriarTituloSecaoSobre("Status");
         var lblTextoStatus = CriarTextoSecaoSobre(
-            "Versão 1.0 — em produção. Já implementados de ponta a ponta: Backup (Full e Restore), Informações " +
+            $"Versão {versao} — em produção. Já implementados de ponta a ponta: Consulta SQL, Backup (Full e Restore), Informações " +
             "(SQL e Servidor), Desempenho (Top N consultas + plano de execução), Índice (Fragmentação, nunca " +
             "utilizados, sugeridos e mais utilizados), Monitoramento (Active Monitor SQL Local e Azure), " +
             "Collation (Collation Manager — banco de dados e colunas), Segurança (Logs — log de erros do SQL " +
@@ -713,8 +713,8 @@ public partial class Menu_Raiz : Form
             "tabelas/views), Comparador (Índices e Banco de dados), Manutenção > Limpeza de Arquivos (shrink, " +
             "top 25 maiores tabelas, primeiro/último registro e limpeza em lote por data+hora ou por chave " +
             "primária), Manutenção > Headblock e DeadLock (análise offline de deadlock graphs e blocked process " +
-            "reports a partir de arquivo .xel ou .xml) e Manutenção > Análise do plano de execução (análise " +
-            "offline de arquivo .sqlplan). Não resta nenhum submenu como stub nesta versão.");
+            "reports a partir de arquivo .xel ou .xml), Manutenção > Análise do plano de execução (análise " +
+            "offline de arquivo .sqlplan) e Manutenção > Profiler. Não resta nenhum submenu como stub nesta versão.");
 
         pilha.Controls.Add(lblTitulo);
         pilha.Controls.Add(pnlBadges);

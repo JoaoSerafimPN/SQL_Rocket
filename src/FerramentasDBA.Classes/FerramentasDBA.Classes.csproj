@@ -14,8 +14,8 @@
     <RootNamespace>FerramentasDBA.Classes</RootNamespace>
     <AssemblyName>FerramentasDBA.Classes</AssemblyName>
     <LangVersion>latest</LangVersion>
-    <!-- Mesma versão 1.0 do projeto FerramentasDBA.UI (ver comentário lá). -->
-    <Version>1.0.0</Version>
+    <!-- Mesma versão do projeto FerramentasDBA.UI (ver comentário lá). -->
+    <Version>1.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
