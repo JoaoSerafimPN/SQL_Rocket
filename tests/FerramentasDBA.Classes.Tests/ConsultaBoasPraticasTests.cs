@@ -1,0 +1,159 @@
+using FerramentasDBA.Classes.Consulta;
+using FerramentasDBA.Classes.Models;
+using Xunit;
+
+namespace FerramentasDBA.Classes.Tests;
+
+public class ConsultaBoasPraticasTests
+{
+    private static List<string> Codigos(string sql) =>
+        AnalisadorBoasPraticas.Analisar(sql).Select(a => a.Codigo).ToList();
+
+    private static bool TemCritico(string sql) =>
+        AnalisadorBoasPraticas.Analisar(sql).Any(a => a.Severidade == SeveridadeBoaPratica.Critico);
+
+    [Theory]
+    [InlineData("DELETE FROM dbo.Pedido")]
+    [InlineData("DELETE dbo.Pedido;")]
+    [InlineData("delete from dbo.Pedido\nselect Id from dbo.Pedido where Id = 1")]
+    [InlineData("UPDATE dbo.Pedido SET Valor = 0")]
+    [InlineData("UPDATE dbo.Pedido SET Valor = (SELECT MAX(V) FROM dbo.X WHERE Id = 1)")]
+    [InlineData("UPDATE dbo.Pedido SET Valor = 0 -- WHERE Id = 1")]
+    [InlineData("UPDATE dbo.Pedido SET Obs = 'WHERE'")]
+    [InlineData("UPDATE dbo.Pedido SET V = CASE WHEN A = 1 THEN 2 ELSE 3 END")]
+    [InlineData("IF EXISTS (SELECT 1 FROM dbo.A WHERE B = 1) DELETE FROM dbo.Pedido")]
+    [InlineData("IF 1 = 1 BEGIN DELETE FROM dbo.Pedido END")]
+    [InlineData("SELECT 1 DELETE FROM dbo.Pedido")]
+    [InlineData("WITH c AS (SELECT Id FROM dbo.P WHERE Id = 1) DELETE FROM c")]
+    [InlineData("DELETE p FROM dbo.Pedido p INNER JOIN dbo.Cliente c ON c.Id = p.ClienteId")]
+    [InlineData("CREATE PROCEDURE dbo.P AS DELETE FROM dbo.Pedido")]
+    [InlineData("TRUNCATE TABLE dbo.Pedido")]
+    [InlineData("DROP TABLE dbo.Pedido")]
+    [InlineData("DROP TABLE IF EXISTS dbo.Pedido")]
+    [InlineData("DROP DATABASE Vendas")]
+    [InlineData("ALTER TABLE dbo.Pedido DROP COLUMN Valor")]
+    [InlineData("ALTER TABLE dbo.Pedido ADD X int DROP TABLE dbo.Pedido")]
+    public void Critico_ComandoQuePodeDestruirDados(string sql)
+    {
+        Assert.True(TemCritico(sql));
+    }
+
+    [Theory]
+    [InlineData("DELETE FROM dbo.Pedido WHERE Id = 1")]
+    [InlineData("DELETE TOP (100) FROM dbo.Pedido WHERE Data < '20200101'")]
+    [InlineData("UPDATE p SET Valor = 0 FROM dbo.Pedido AS p WHERE p.Id = 1")]
+    [InlineData("DELETE FROM #temp")]
+    [InlineData("DELETE @tabela")]
+    [InlineData("DROP TABLE #temp")]
+    [InlineData("DROP TABLE IF EXISTS #temp")]
+    [InlineData("UPDATE STATISTICS dbo.Pedido")]
+    [InlineData("ALTER TABLE dbo.F ADD CONSTRAINT FK_F FOREIGN KEY (P) REFERENCES dbo.P (Id) ON DELETE CASCADE ON UPDATE CASCADE")]
+    [InlineData("ALTER TABLE dbo.F DROP CONSTRAINT FK_F")]
+    [InlineData("GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.Pedido TO app")]
+    [InlineData("CREATE TRIGGER dbo.TR ON dbo.P AFTER INSERT, UPDATE, DELETE AS SELECT 1")]
+    [InlineData("MERGE dbo.A AS a USING dbo.B AS b ON a.Id = b.Id WHEN MATCHED THEN UPDATE SET a.V = b.V WHEN NOT MATCHED BY SOURCE THEN DELETE;")]
+    [InlineData("SELECT 'DELETE FROM dbo.Pedido'")]
+    [InlineData("/* DROP TABLE dbo.Pedido */ SELECT 1")]
+    [InlineData("SELECT [DELETE] FROM dbo.Log WHERE Id = 1")]
+    [InlineData("UPDATE dbo.P SET V = CASE WHEN A = 1 THEN 2 ELSE 3 END WHERE Id = 1")]
+    public void Critico_NaoAcusaComandoSeguro(string sql)
+    {
+        Assert.False(TemCritico(sql));
+    }
+
+    [Theory]
+    [InlineData("SELECT * FROM dbo.P WHERE Id = 1", "BP03")]
+    [InlineData("SELECT p.* FROM dbo.P AS p WHERE Id = 1", "BP03")]
+    [InlineData("SELECT TOP 10 * FROM dbo.P ORDER BY Id", "BP03")]
+    [InlineData("SELECT TOP (10) * FROM dbo.P ORDER BY Id", "BP03")]
+    [InlineData("SELECT TOP (10) Id FROM dbo.P", "BP04")]
+    [InlineData("SELECT Id FROM dbo.P", "BP05")]
+    [InlineData("SELECT Id, Nome FROM dbo.P WHERE Id > 1 ORDER BY 2", "BP06")]
+    [InlineData("SELECT Id FROM dbo.P WHERE YEAR(Data) = 2026", "BP07")]
+    [InlineData("SELECT Id FROM dbo.P WHERE CONVERT(date, Data) = @d", "BP07")]
+    [InlineData("SELECT Id FROM dbo.P WHERE 'X' = UPPER(Nome)", "BP07")]
+    [InlineData("SELECT Id FROM dbo.P WHERE LEFT(Nome, 3) = 'abc'", "BP07")]
+    [InlineData("SELECT Id FROM dbo.P WHERE Nome LIKE '%abc'", "BP08")]
+    [InlineData("SELECT Id FROM dbo.P WHERE Nome = NULL", "BP09")]
+    [InlineData("SELECT Id FROM dbo.P WHERE Id NOT IN (SELECT Id FROM dbo.X WHERE A = 1)", "BP10")]
+    [InlineData("SELECT Id FROM dbo.P WITH (NOLOCK) WHERE Id = 1", "BP11")]
+    [InlineData("SELECT Id FROM Pedido WHERE Id = 1", "BP12")]
+    [InlineData("SELECT a.Id FROM dbo.A a, dbo.B b WHERE a.Id = b.Id", "BP13")]
+    [InlineData("INSERT INTO dbo.P VALUES (1, 2)", "BP14")]
+    [InlineData("EXEC ('SELECT * FROM ' + @t)", "BP15")]
+    [InlineData("DECLARE c CURSOR FOR SELECT Id FROM dbo.P WHERE Id = 1", "BP16")]
+    [InlineData("SELECT Id FROM dbo.A WHERE Id = 1 UNION SELECT Id FROM dbo.B WHERE Id = 1", "BP17")]
+    [InlineData("BEGIN TRAN UPDATE dbo.P SET A = 1 WHERE Id = 1", "BP18")]
+    public void Regra_Acusa(string sql, string codigo)
+    {
+        Assert.Contains(codigo, Codigos(sql));
+    }
+
+    [Theory]
+    [InlineData("SELECT COUNT(*) FROM dbo.P")]
+    [InlineData("SELECT A * B AS Total FROM dbo.P WHERE Id = 1")]
+    [InlineData("SELECT Id FROM dbo.P AS p WHERE EXISTS (SELECT * FROM dbo.X AS x WHERE x.Id = p.Id)")]
+    [InlineData("SELECT Id FROM dbo.P WHERE Data >= CONVERT(date, @d) AND Data < DATEADD(DAY, 1, @d)")]
+    [InlineData("SELECT Id FROM dbo.P WHERE Id IN (1, 2) AND Id NOT IN (3, 4)")]
+    [InlineData("SELECT Id FROM dbo.P WHERE Nome LIKE 'abc%' AND Obs IS NOT NULL")]
+    [InlineData("UPDATE dbo.P SET Obs = NULL WHERE Id = 1")]
+    [InlineData("WITH c AS (SELECT Id FROM dbo.P WHERE Id = 1), d AS (SELECT Id FROM c WHERE Id = 1) SELECT Id FROM d WHERE Id = 1")]
+    [InlineData("SELECT Id FROM dbo.A WHERE Id = 1 UNION ALL SELECT Id FROM dbo.B WHERE Id = 1")]
+    [InlineData("INSERT INTO dbo.P (A, B) SELECT A, B FROM dbo.X WHERE Id = 1")]
+    [InlineData("SELECT a.Id FROM dbo.A AS a LEFT JOIN dbo.B AS b ON a.Id = b.Id AND b.T = 1 WHERE a.Id = 1")]
+    [InlineData("BEGIN TRAN; UPDATE dbo.P SET A = 1 WHERE Id = 1; COMMIT;")]
+    public void ScriptBom_NaoGeraAviso(string sql)
+    {
+        Assert.Empty(Codigos(sql));
+    }
+
+    [Fact]
+    public void Analisar_InformaALinhaEColocaOCriticoPrimeiro()
+    {
+        var avisos = AnalisadorBoasPraticas.Analisar("SELECT *\nFROM dbo.P\nWHERE Id = 1;\n\nDELETE FROM dbo.P;");
+
+        Assert.Equal("BP01", avisos[0].Codigo);
+        Assert.Equal(5, avisos[0].Linha);
+        Assert.Equal(1, avisos.Single(a => a.Codigo == "BP03").Linha);
+    }
+
+    [Fact]
+    public void ModelosProntos_SeguemAsPropriasRegras()
+    {
+        foreach (var modelo in ModelosConsulta.Todos)
+        {
+            var avisos = AnalisadorBoasPraticas.Analisar(modelo.Texto);
+            Assert.True(avisos.Count == 0, $"{modelo.Nome}: {string.Join(", ", avisos.Select(a => a.Codigo))}");
+        }
+    }
+
+    [Theory]
+    [InlineData("SELECT Id FROM dbo.P", 0)]
+    [InlineData("DECLARE @a int = 1; WITH c AS (SELECT 1 AS x) SELECT x FROM c", 0)]
+    [InlineData("SELECT Id INTO #t FROM dbo.P", 0)]
+    [InlineData("SELECT Id INTO dbo.Copia FROM dbo.P", 1)]
+    [InlineData("UPDATE dbo.P SET A = 1 WHERE Id = 1", 1)]
+    [InlineData("SELECT 1; DELETE FROM dbo.P WHERE Id = 1", 1)]
+    [InlineData("EXEC dbo.Fechamento", 1)]
+    [InlineData("BACKUP DATABASE X TO DISK = 'x'", 1)]
+    [InlineData("BEGIN DROP TABLE dbo.P END", 1)]
+    public void ListarComandosDeEscrita_SeparaLeituraDeEscrita(string sql, int quantidade)
+    {
+        Assert.Equal(quantidade, AnalisadorBoasPraticas.ListarComandosDeEscrita(sql).Count);
+    }
+
+    [Theory]
+    [InlineData("SELECT Id FROM dbo.P;", true)]
+    [InlineData("SELECT Id FROM dbo.P WHERE Id IN (SELECT Id FROM dbo.X)", true)]
+    [InlineData("WITH c AS (SELECT 1 AS x) SELECT x FROM c", true)]
+    [InlineData("SELECT 1 UNION ALL SELECT 2", true)]
+    [InlineData("SELECT 1 SELECT 2", false)]
+    [InlineData("SELECT 1; UPDATE dbo.P SET A = 1 WHERE Id = 1", false)]
+    [InlineData("SELECT Id INTO #t FROM dbo.P", false)]
+    [InlineData("dbo.Procedimento", false)]
+    [InlineData("EXEC dbo.Procedimento", false)]
+    public void EhApenasUmSelect_SoQuandoNadaMaisPrecisaRodar(string sql, bool esperado)
+    {
+        Assert.Equal(esperado, AnalisadorBoasPraticas.EhApenasUmSelect(sql));
+    }
+}

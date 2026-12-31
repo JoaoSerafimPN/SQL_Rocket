@@ -1,0 +1,657 @@
+using FerramentasDBA.Classes.Models;
+
+namespace FerramentasDBA.Classes.Consulta;
+
+/// <summary>
+/// Aponta, antes de executar, os problemas mais comuns num script T-SQL.
+///
+/// A análise é só do TEXTO: não consulta o servidor, não conhece índices nem
+/// tamanho de tabela, e não enxerga dentro de SQL dinâmico ou de procedures
+/// chamadas. Serve de alerta para quem está escrevendo, não de barreira de
+/// segurança — quem protege os dados de verdade é a permissão do login.
+/// </summary>
+public static class AnalisadorBoasPraticas
+{
+    // Funções que, aplicadas sobre uma COLUNA no filtro, impedem o uso do índice.
+    private static readonly string[] FuncoesNaoSargaveis =
+    {
+        "YEAR", "MONTH", "DAY", "DATEPART", "DATEDIFF", "CONVERT", "CAST", "TRY_CONVERT", "TRY_CAST", "ISNULL",
+        "COALESCE", "LEFT", "RIGHT", "SUBSTRING", "UPPER", "LOWER", "LTRIM", "RTRIM", "TRIM", "LEN", "FORMAT", "REPLACE"
+    };
+
+    private static readonly string[] Agregacoes =
+    {
+        "COUNT", "COUNT_BIG", "SUM", "MIN", "MAX", "AVG", "STRING_AGG"
+    };
+
+    private static readonly string[] FimDeClausulaWhere =
+    {
+        "GROUP", "HAVING", "ORDER", "OPTION", "FOR", "WHERE", "JOIN", "INNER", "CROSS", "FULL", "OUTPUT"
+    };
+
+    // Um SELECT, UPDATE, subconsulta etc. Subconsultas viram filhos: assim o
+    // WHERE de uma subconsulta nunca é confundido com o do comando de fora.
+    private sealed class Comando
+    {
+        public string Tipo = string.Empty;
+        public bool Subconsulta;
+        public bool DentroDeExists;
+        public bool SegueUniao;
+        public readonly List<(TokenSql Token, int Nivel)> Itens = new();
+
+        public int Linha => Itens.Count > 0 ? Itens[0].Token.Linha : 1;
+
+        public int Posicao(string palavra, int aPartirDe = 0)
+        {
+            for (var i = aPartirDe; i < Itens.Count; i++)
+            {
+                if (Itens[i].Nivel == 0 && Itens[i].Token.Eh(palavra))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        public bool Tem(string palavra) => Posicao(palavra) >= 0;
+
+        public TokenSql Em(int i) => i >= 0 && i < Itens.Count ? Itens[i].Token : default;
+    }
+
+    public static List<AvisoBoaPraticaDto> Analisar(string script)
+    {
+        var avisos = new List<AvisoBoaPraticaDto>();
+        var (comandos, ctes) = LerComandos(script);
+
+        foreach (var comando in comandos)
+        {
+            VerificarDestrutivos(comando, avisos);
+            VerificarSelect(comando, avisos);
+            VerificarFiltros(comando, avisos);
+            VerificarTabelas(comando, ctes, avisos);
+            VerificarOutros(comando, avisos);
+        }
+
+        VerificarTransacao(comandos, avisos);
+
+        return avisos
+            .OrderBy(a => a.Severidade).ThenBy(a => a.Linha).ThenBy(a => a.Codigo, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Lista os comandos do script que não são de leitura, para o modo
+    /// "Somente leitura" do editor. EXEC entra na lista porque não dá para
+    /// saber, pelo texto, o que a procedure faz.
+    /// </summary>
+    public static List<string> ListarComandosDeEscrita(string script)
+    {
+        string[] leitura = { "SELECT", "WITH", "DECLARE", "SET", "IF", "ELSE", "WHILE", "BEGIN", "END", "PRINT", "USE", "RETURN" };
+        var (comandos, _) = LerComandos(script);
+        var escrita = new List<string>();
+
+        foreach (var comando in comandos)
+        {
+            if (comando.Tipo == "SELECT" && comando.Posicao("INTO") is var into and >= 0)
+            {
+                if (!EhTemporaria(comando.Em(into + 1)))
+                {
+                    escrita.Add($"SELECT INTO (linha {comando.Linha})");
+                }
+            }
+            else if (!leitura.Contains(comando.Tipo) && !comando.Subconsulta)
+            {
+                escrita.Add($"{comando.Tipo} (linha {comando.Linha})");
+            }
+        }
+
+        return escrita;
+    }
+
+    /// <summary>
+    /// Verdadeiro quando o lote é um único SELECT. Só nesse caso o editor pode
+    /// parar de ler no limite de linhas e cancelar o resto: com mais comandos,
+    /// cancelar impediria os seguintes de rodar.
+    /// </summary>
+    public static bool EhApenasUmSelect(string lote)
+    {
+        var comandos = LerComandos(lote).Comandos.Where(c => !c.Subconsulta).ToList();
+        return comandos.All(c => c.Tipo is "SELECT" or "WITH") &&
+               comandos.Count(c => c.Tipo == "SELECT") >= 1 &&
+               comandos.All(c => !c.Tem("INTO")) &&
+               LeitorTSql.LerTokens(lote).Count(t => t.Eh(";")) <= 1 &&
+               comandos.Where(c => c.Tipo == "SELECT").Skip(1).All(c => c.SegueUniao);
+    }
+
+    // ----------------------------------------------------------------
+    // Leitura da estrutura
+    // ----------------------------------------------------------------
+
+    private static (List<Comando> Comandos, HashSet<string> Ctes) LerComandos(string script)
+    {
+        var tokens = LeitorTSql.LerTokens(script).Where(t => t.Tipo != TipoTokenSql.Comentario).ToList();
+        var comandos = new List<Comando>();
+        var ctes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Cada "(" empilha o comando em que ele apareceu e o nível dentro dele.
+        var pilha = new Stack<(Comando Comando, int Nivel, int Cases)>();
+        var atual = new Comando();
+        var nivel = 0;
+        var casesAbertos = 0;
+
+        void Iniciar(string tipo, bool subconsulta = false, bool dentroDeExists = false, bool segueUniao = false)
+        {
+            atual = new Comando
+            {
+                Tipo = tipo, Subconsulta = subconsulta, DentroDeExists = dentroDeExists, SegueUniao = segueUniao
+            };
+            nivel = 0;
+            casesAbertos = 0;
+            comandos.Add(atual);
+        }
+
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            var anterior = i > 0 ? tokens[i - 1] : default;
+            var proximo = i + 1 < tokens.Count ? tokens[i + 1] : default;
+
+            if (token.Eh("("))
+            {
+                atual.Itens.Add((token, nivel));
+                pilha.Push((atual, nivel, casesAbertos));
+
+                if (proximo.EhUmaDe("SELECT", "WITH"))
+                {
+                    // "WITH (" é dica de tabela e nunca aparece logo após "(".
+                    Iniciar(proximo.Valor.ToUpperInvariant(), subconsulta: true, dentroDeExists: anterior.Eh("EXISTS"));
+                    atual.Itens.Add((proximo, 0));
+                    i++;
+                }
+                else
+                {
+                    nivel++;
+                }
+
+                continue;
+            }
+
+            if (token.Eh(")"))
+            {
+                if (pilha.Count > 0)
+                {
+                    (atual, nivel, casesAbertos) = pilha.Pop();
+                }
+
+                atual.Itens.Add((token, nivel));
+                continue;
+            }
+
+            if (token.Eh("CASE"))
+            {
+                casesAbertos++;
+            }
+            else if (token.Eh("END") && casesAbertos > 0)
+            {
+                casesAbertos--;
+                atual.Itens.Add((token, nivel));
+                continue;
+            }
+
+            // "WITH nome AS (" ou ", nome AS (" → nome de CTE, não é tabela.
+            if (token.EhNome && (anterior.Eh("WITH") || anterior.Eh(",")) && atual.Tipo == "WITH" && nivel == 0)
+            {
+                ctes.Add(SemDelimitador(token.Valor));
+            }
+
+            // Dentro de um CASE, o ELSE não é o de um IF.
+            if (nivel == 0 && casesAbertos == 0 && IniciaComando(token, anterior, proximo, atual))
+            {
+                var uniao = anterior.EhUmaDe("UNION", "ALL", "EXCEPT", "INTERSECT") && token.Eh("SELECT");
+                Iniciar(token.Valor.ToUpperInvariant(), atual.Subconsulta && pilha.Count > 0,
+                    uniao && atual.DentroDeExists, uniao);
+            }
+
+            if (token.Eh(";") && pilha.Count == 0)
+            {
+                // Fim explícito: o próximo comando começa do zero mesmo que o
+                // atual fosse um MERGE ou CREATE, que "engolem" palavras.
+                atual = new Comando();
+                nivel = 0;
+                casesAbertos = 0;
+                continue;
+            }
+
+            atual.Itens.Add((token, nivel));
+        }
+
+        return (comandos, ctes);
+    }
+
+    private static bool IniciaComando(TokenSql token, TokenSql anterior, TokenSql proximo, Comando atual)
+    {
+        if (token.Tipo != TipoTokenSql.Palavra || anterior.Eh("."))
+        {
+            return false;
+        }
+
+        switch (atual.Tipo)
+        {
+            // MERGE termina obrigatoriamente em ";": o UPDATE/DELETE/INSERT de
+            // dentro dele não é um comando separado.
+            case "MERGE":
+                return false;
+
+            // GRANT SELECT, INSERT ON ...
+            case "GRANT" or "DENY" or "REVOKE" when !atual.Tem("ON"):
+                return false;
+
+            // Até o AS, "INSERT, UPDATE" num CREATE TRIGGER (e "EXECUTE AS")
+            // fazem parte do cabeçalho do objeto.
+            case "CREATE" or "ALTER" when EhModulo(atual) && !CabecalhoTerminou(atual):
+                return false;
+        }
+
+        if (token.EhUmaDe("SELECT", "INSERT", "MERGE", "TRUNCATE", "DECLARE", "GRANT", "DENY", "REVOKE",
+                "BACKUP", "RESTORE", "KILL", "DBCC", "PRINT", "RETURN", "WHILE", "BEGIN", "END", "ELSE", "COMMIT",
+                "ROLLBACK", "USE", "CREATE", "RAISERROR", "THROW", "WAITFOR"))
+        {
+            return true;
+        }
+
+        if (token.EhUmaDe("UPDATE", "DELETE"))
+        {
+            // "ON DELETE CASCADE", "FOR UPDATE" e a função UPDATE(coluna) de trigger.
+            return !anterior.EhUmaDe("ON", "FOR") && !proximo.Eh("(");
+        }
+
+        if (token.EhUmaDe("EXEC", "EXECUTE"))
+        {
+            return !proximo.Eh("AS") && !anterior.Eh("WITH");
+        }
+
+        if (token.Eh("SET"))
+        {
+            return atual.Tipo is not ("UPDATE" or "ALTER");
+        }
+
+        if (token.Eh("IF"))
+        {
+            return !(proximo.EhUmaDe("EXISTS", "NOT") && atual.Tipo is ("DROP" or "ALTER" or "CREATE"));
+        }
+
+        if (token.Eh("ALTER"))
+        {
+            return !proximo.Eh("COLUMN");
+        }
+
+        if (token.Eh("DROP"))
+        {
+            return atual.Tipo != "ALTER" ||
+                   proximo.EhUmaDe("TABLE", "DATABASE", "VIEW", "PROCEDURE", "PROC", "FUNCTION", "TRIGGER", "INDEX", "SCHEMA");
+        }
+
+        if (token.Eh("WITH"))
+        {
+            // CTE: "WITH nome AS (" ou "WITH nome (colunas) AS (".
+            return proximo.EhNome && atual.Tipo is not ("CREATE" or "ALTER" or "BACKUP" or "RESTORE" or "DBCC" or "UPDATE" or "GRANT")
+                   && (atual.Tipo != "SELECT" || !anterior.Eh(")") || proximo.Tipo == TipoTokenSql.Palavra);
+        }
+
+        return false;
+    }
+
+    private static bool EhModulo(Comando c)
+    {
+        var i = c.Em(1).Eh("OR") ? 3 : 1;
+        return c.Em(i).EhUmaDe("PROCEDURE", "PROC", "FUNCTION", "TRIGGER", "VIEW");
+    }
+
+    private static bool CabecalhoTerminou(Comando c)
+    {
+        for (var i = 1; i < c.Itens.Count; i++)
+        {
+            if (c.Itens[i].Nivel == 0 && c.Em(i).Eh("AS") && !c.Em(i - 1).EhUmaDe("EXECUTE", "EXEC") &&
+                c.Em(i - 1).Tipo != TipoTokenSql.Variavel)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // ----------------------------------------------------------------
+    // Regras
+    // ----------------------------------------------------------------
+
+    private static void VerificarDestrutivos(Comando c, List<AvisoBoaPraticaDto> avisos)
+    {
+        if (c.Tipo is "UPDATE" or "DELETE" && !c.Tem("WHERE") && !c.Em(1).Eh("STATISTICS"))
+        {
+            var alvo = c.Em(1).Eh("FROM") ? c.Em(2) : c.Em(1);
+            if (!EhTemporaria(alvo))
+            {
+                Adicionar(avisos, "BP01", SeveridadeBoaPratica.Critico, c.Linha,
+                    $"{c.Tipo} sem WHERE: afeta todas as linhas da tabela.",
+                    "Inclua o WHERE. Se a intenção é mesmo a tabela inteira, execute dentro de uma transação e confira a quantidade de linhas antes do COMMIT.");
+            }
+        }
+
+        if (c.Tipo == "TRUNCATE" && !EhTemporaria(c.Em(2)))
+        {
+            Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
+                "TRUNCATE TABLE apaga todas as linhas da tabela.",
+                "Confirme o banco conectado e se existe backup recente antes de executar.");
+        }
+
+        if (c.Tipo == "DROP")
+        {
+            var i = 2;
+            while (c.Em(i).EhUmaDe("IF", "EXISTS"))
+            {
+                i++;
+            }
+
+            if (!EhTemporaria(c.Em(i)))
+            {
+                Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
+                    $"DROP {c.Em(1).Valor.ToUpperInvariant()} remove o objeto definitivamente.",
+                    "Guarde o script de criação do objeto e confirme o banco conectado antes de executar.");
+            }
+        }
+
+        if (c.Tipo == "ALTER" && c.Em(1).Eh("TABLE") && c.Posicao("DROP") is var drop and >= 0 && c.Em(drop + 1).Eh("COLUMN"))
+        {
+            Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Em(drop).Linha,
+                "DROP COLUMN apaga a coluna e todos os dados dela.",
+                "Confirme que nada mais usa a coluna e que existe backup recente.");
+        }
+    }
+
+    private static void VerificarSelect(Comando c, List<AvisoBoaPraticaDto> avisos)
+    {
+        if (c.Tipo != "SELECT")
+        {
+            return;
+        }
+
+        var from = c.Posicao("FROM");
+        var fimLista = from >= 0 ? from : c.Itens.Count;
+
+        if (!c.DentroDeExists)
+        {
+            for (var i = 1; i < fimLista; i++)
+            {
+                if (c.Itens[i].Nivel == 0 && c.Em(i).Eh("*") && EhInicioDeColuna(c, i))
+                {
+                    Adicionar(avisos, "BP03", SeveridadeBoaPratica.Atencao, c.Em(i).Linha,
+                        "SELECT * traz todas as colunas.",
+                        "Liste só as colunas necessárias: menos leitura e rede, e a consulta não quebra quando a tabela muda. No painel de objetos, \"Gerar SELECT\" monta a lista.");
+                    break;
+                }
+            }
+        }
+
+        var top = c.Posicao("TOP");
+        if (top is > 0 and <= 2 && from >= 0 && !c.Tem("ORDER") && !c.DentroDeExists)
+        {
+            Adicionar(avisos, "BP04", SeveridadeBoaPratica.Sugestao, c.Linha,
+                "TOP sem ORDER BY: as linhas devolvidas podem mudar a cada execução.",
+                "Acrescente um ORDER BY se a ordem importa.");
+        }
+
+        if (from >= 0 && !c.Subconsulta && top < 0 && !c.Tem("WHERE") && !c.Tem("GROUP") && !c.Tem("OFFSET") && !c.Tem("JOIN") &&
+            !EhTemporaria(c.Em(from + 1)) && !Enumerable.Range(1, fimLista - 1).Any(i => c.Em(i).EhUmaDe(Agregacoes) && c.Em(i + 1).Eh("(")))
+        {
+            Adicionar(avisos, "BP05", SeveridadeBoaPratica.Sugestao, c.Linha,
+                "SELECT sem WHERE e sem TOP lê a tabela inteira.",
+                "Em tabela grande, filtre com WHERE ou limite com TOP (n).");
+        }
+
+        var ordem = c.Posicao("ORDER");
+        if (ordem >= 0)
+        {
+            for (var i = ordem + 2; i < c.Itens.Count; i++)
+            {
+                if (c.Em(i).EhUmaDe("OFFSET", "FOR", "OPTION", ";"))
+                {
+                    break;
+                }
+
+                if (c.Itens[i].Nivel == 0 && c.Em(i).Tipo == TipoTokenSql.Numero && c.Em(i - 1).EhUmaDe("BY", ","))
+                {
+                    Adicionar(avisos, "BP06", SeveridadeBoaPratica.Sugestao, c.Em(i).Linha,
+                        "ORDER BY pelo número da coluna.",
+                        "Use o nome: o número passa a ordenar por outra coluna se a lista do SELECT mudar.");
+                    break;
+                }
+            }
+        }
+
+    }
+
+    private static void VerificarFiltros(Comando c, List<AvisoBoaPraticaDto> avisos)
+    {
+        var dentroDoFiltro = false;
+
+        for (var i = 0; i < c.Itens.Count; i++)
+        {
+            var token = c.Em(i);
+            if (c.Itens[i].Nivel == 0)
+            {
+                if (token.EhUmaDe("WHERE", "HAVING") || (token.Eh("ON") && c.Tipo is "SELECT" or "UPDATE" or "DELETE"))
+                {
+                    dentroDoFiltro = true;
+                    continue;
+                }
+
+                if (token.EhUmaDe(FimDeClausulaWhere) || (token.EhUmaDe("LEFT", "RIGHT") && !c.Em(i + 1).Eh("(")))
+                {
+                    dentroDoFiltro = false;
+                }
+            }
+
+            if (!dentroDoFiltro)
+            {
+                continue;
+            }
+
+            if (token.EhUmaDe(FuncoesNaoSargaveis) && c.Em(i + 1).Eh("(") && EnvolveColuna(c, i + 1, out var fim) &&
+                (c.Em(fim + 1).EhUmaDe("=", "<", ">", "<=", ">=", "<>", "!=", "BETWEEN", "IN", "LIKE") ||
+                 c.Em(i - 1).EhUmaDe("=", "<", ">", "<=", ">=", "<>", "!=")))
+            {
+                Adicionar(avisos, "BP07", SeveridadeBoaPratica.Atencao, token.Linha,
+                    $"{token.Valor.ToUpperInvariant()}() sobre a coluna no filtro impede o uso eficiente do índice.",
+                    "Deixe a coluna sozinha e mova o cálculo para o outro lado. Ex.: Data >= '20260101' AND Data < '20270101' em vez de YEAR(Data) = 2026.");
+            }
+
+            if (token.Eh("LIKE") && c.Em(i + 1).Tipo == TipoTokenSql.Texto &&
+                c.Em(i + 1).Valor.TrimStart('N', 'n').StartsWith("'%", StringComparison.Ordinal))
+            {
+                Adicionar(avisos, "BP08", SeveridadeBoaPratica.Atencao, token.Linha,
+                    "LIKE começando com % obriga a ler a tabela ou o índice inteiro.",
+                    "Se puder, busque pelo começo ('texto%') ou considere Full-Text Search.");
+            }
+
+            if (token.EhUmaDe("=", "<>", "!=") && c.Em(i + 1).Eh("NULL"))
+            {
+                Adicionar(avisos, "BP09", SeveridadeBoaPratica.Atencao, token.Linha,
+                    $"Comparar com \"{token.Valor} NULL\" nunca encontra linhas.",
+                    "Use IS NULL ou IS NOT NULL.");
+            }
+
+            if (token.Eh("IN") && c.Em(i - 1).Eh("NOT") && c.Em(i + 1).Eh("(") && c.Em(i + 2).Eh(")"))
+            {
+                // O conteúdo de uma subconsulta sai da lista do comando de
+                // fora, então "( )" vazio aqui significa NOT IN (SELECT ...).
+                Adicionar(avisos, "BP10", SeveridadeBoaPratica.Atencao, token.Linha,
+                    "NOT IN com subconsulta não devolve nada se a subconsulta trouxer um NULL.",
+                    "Prefira NOT EXISTS.");
+            }
+        }
+    }
+
+    private static void VerificarTabelas(Comando c, HashSet<string> ctes, List<AvisoBoaPraticaDto> avisos)
+    {
+        if (c.Tipo is not ("SELECT" or "UPDATE" or "DELETE"))
+        {
+            return;
+        }
+
+        for (var i = 0; i < c.Itens.Count; i++)
+        {
+            var token = c.Em(i);
+
+            if (token.EhUmaDe("NOLOCK", "READUNCOMMITTED") && c.Em(i - 1).EhUmaDe("(", ","))
+            {
+                Adicionar(avisos, "BP11", SeveridadeBoaPratica.Atencao, token.Linha,
+                    "NOLOCK pode ler dados ainda não confirmados, repetidos ou pular linhas.",
+                    "Não use em valores que precisam estar certos. Se o problema é bloqueio, avalie READ COMMITTED SNAPSHOT no banco.");
+            }
+
+            if (c.Itens[i].Nivel != 0 || !token.EhUmaDe("FROM", "JOIN"))
+            {
+                continue;
+            }
+
+            // DELETE FROM alias / UPDATE alias ... FROM: o alvo pode ser alias.
+            if (token.Eh("FROM") && c.Tipo == "DELETE" && i == 1 && c.Posicao("FROM", 2) > 0)
+            {
+                continue;
+            }
+
+            var nome = c.Em(i + 1);
+            if (nome.EhNome && !nome.Valor.StartsWith('#') && !c.Em(i + 2).EhUmaDe(".", "(") &&
+                !ctes.Contains(SemDelimitador(nome.Valor)))
+            {
+                Adicionar(avisos, "BP12", SeveridadeBoaPratica.Sugestao, nome.Linha,
+                    $"Tabela {nome.Valor} sem o schema.",
+                    $"Escreva dbo.{nome.Valor} (ou o schema certo): evita pegar outra tabela de mesmo nome e reaproveita melhor o plano.");
+            }
+
+            if (!token.Eh("FROM"))
+            {
+                continue;
+            }
+
+            // FROM a, b
+            for (var j = i + 1; j < c.Itens.Count && !c.Em(j).EhUmaDe("WHERE", "GROUP", "ORDER", "HAVING", "JOIN", "OPTION", "FOR", "PIVOT"); j++)
+            {
+                if (c.Itens[j].Nivel == 0 && c.Em(j).Eh(","))
+                {
+                    Adicionar(avisos, "BP13", SeveridadeBoaPratica.Atencao, c.Em(j).Linha,
+                        "Junção antiga, com vírgula no FROM.",
+                        "Use INNER JOIN ... ON: esquecer a condição no WHERE vira um produto cartesiano.");
+                    break;
+                }
+            }
+        }
+    }
+
+    private static void VerificarOutros(Comando c, List<AvisoBoaPraticaDto> avisos)
+    {
+        if (c.Tipo == "INSERT")
+        {
+            var i = c.Em(1).Eh("INTO") ? 2 : 1;
+            var alvo = c.Em(i);
+            while (c.Em(i + 1).Eh("."))
+            {
+                i += 2;
+            }
+
+            if (!c.Em(i + 1).Eh("(") && !EhTemporaria(alvo) && !c.Em(i + 1).Eh("DEFAULT"))
+            {
+                Adicionar(avisos, "BP14", SeveridadeBoaPratica.Atencao, c.Linha,
+                    "INSERT sem a lista de colunas.",
+                    "Informe as colunas: sem elas, uma coluna nova na tabela quebra o INSERT ou grava no lugar errado.");
+            }
+        }
+
+        if (c.Tipo is "EXEC" or "EXECUTE" && c.Em(1).Eh("(") && c.Itens.Any(x => x.Token.Eh("+")))
+        {
+            Adicionar(avisos, "BP15", SeveridadeBoaPratica.Atencao, c.Linha,
+                "SQL dinâmico montado por concatenação permite injeção de SQL.",
+                "Use sp_executesql com parâmetros.");
+        }
+
+        if (c.Tipo == "DECLARE" && c.Itens.Any(x => x.Token.Eh("CURSOR")))
+        {
+            Adicionar(avisos, "BP16", SeveridadeBoaPratica.Atencao, c.Linha,
+                "Cursor processa linha a linha.",
+                "Na maioria dos casos um único UPDATE/INSERT com JOIN é bem mais rápido. Se precisar do cursor, use LOCAL FAST_FORWARD.");
+        }
+
+        var uniao = c.Posicao("UNION");
+        if (uniao >= 0 && !c.Em(uniao + 1).Eh("ALL"))
+        {
+            Adicionar(avisos, "BP17", SeveridadeBoaPratica.Sugestao, c.Em(uniao).Linha,
+                "UNION ordena e compara tudo para eliminar repetidos.",
+                "Se não há repetidos, ou eles não atrapalham, use UNION ALL.");
+        }
+    }
+
+    private static void VerificarTransacao(List<Comando> comandos, List<AvisoBoaPraticaDto> avisos)
+    {
+        var inicio = comandos.FirstOrDefault(c => c.Tipo == "BEGIN" && c.Em(1).EhUmaDe("TRAN", "TRANSACTION"));
+        if (inicio is not null && !comandos.Any(c => c.Tipo is "COMMIT" or "ROLLBACK"))
+        {
+            Adicionar(avisos, "BP18", SeveridadeBoaPratica.Atencao, inicio.Linha,
+                "BEGIN TRANSACTION sem COMMIT nem ROLLBACK no script.",
+                "A transação fica aberta segurando bloqueios até você usar os botões Confirmar ou Desfazer.");
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // Apoio
+    // ----------------------------------------------------------------
+
+    private static bool EhInicioDeColuna(Comando c, int i)
+    {
+        var anterior = c.Em(i - 1);
+        return anterior.EhUmaDe("SELECT", ",", ".", "DISTINCT", "ALL", "PERCENT", ")") && c.Em(i + 1) is var p &&
+               (p == default || p.EhUmaDe(",", "FROM", "INTO") || i == c.Itens.Count - 1)
+               || (anterior.Tipo == TipoTokenSql.Numero && c.Em(i - 2).Eh("TOP"));
+    }
+
+    // Verdadeiro quando há algum nome de coluna dentro dos parênteses.
+    // "CONVERT(date, @valor)" não conta: não há coluna envolvida.
+    private static bool EnvolveColuna(Comando c, int abre, out int fecha)
+    {
+        fecha = abre + 1;
+        var nivel = c.Itens[abre].Nivel;
+        var coluna = false;
+        while (fecha < c.Itens.Count && !(c.Itens[fecha].Nivel == nivel && c.Em(fecha).Eh(")")))
+        {
+            var t = c.Em(fecha);
+            if (t.EhNome && !c.Em(fecha + 1).Eh("(") && !EhTipoOuParteDeData(t.Valor))
+            {
+                coluna = true;
+            }
+
+            fecha++;
+        }
+
+        return coluna;
+    }
+
+    private static bool EhTipoOuParteDeData(string valor) => valor.ToUpperInvariant() is
+        "DATE" or "DATETIME" or "DATETIME2" or "SMALLDATETIME" or "TIME" or "INT" or "BIGINT" or "SMALLINT" or "TINYINT"
+        or "BIT" or "VARCHAR" or "NVARCHAR" or "CHAR" or "NCHAR" or "DECIMAL" or "NUMERIC" or "MONEY" or "FLOAT" or "REAL"
+        or "UNIQUEIDENTIFIER" or "VARBINARY" or "XML" or "YEAR" or "MONTH" or "DAY" or "HOUR" or "MINUTE" or "SECOND"
+        or "WEEK" or "WEEKDAY" or "QUARTER" or "DAYOFYEAR" or "MILLISECOND" or "MAX";
+
+    private static bool EhTemporaria(TokenSql token) =>
+        token.Tipo == TipoTokenSql.Variavel || SemDelimitador(token.Valor ?? string.Empty).StartsWith('#');
+
+    private static string SemDelimitador(string nome) =>
+        nome.Length >= 2 && nome[0] is '[' or '"' ? nome[1..^1] : nome;
+
+    private static void Adicionar(List<AvisoBoaPraticaDto> avisos, string codigo, SeveridadeBoaPratica severidade,
+        int linha, string problema, string recomendacao) =>
+        avisos.Add(new AvisoBoaPraticaDto
+        {
+            Codigo = codigo, Severidade = severidade, Linha = linha, Problema = problema, Recomendacao = recomendacao
+        });
+}

@@ -9,6 +9,7 @@ using FerramentasDBA.Classes.Models;
 using FerramentasDBA.Classes.Modulos;
 using FerramentasDBA.UI.Assets;
 using FerramentasDBA.UI.Controls;
+using FerramentasDBA.UI.Telas.Consulta;
 using Microsoft.Data.SqlClient;
 
 namespace FerramentasDBA.UI.Forms;
@@ -118,6 +119,11 @@ public partial class Menu_Raiz : Form
     private readonly Modulo_Deadlock _moduloDeadlock;
     private readonly Modulo_PlanoExecucao _moduloPlanoExecucao;
     private readonly Modulo_Profiler _moduloProfiler;
+
+    // Criada na primeira visita e reaproveitada nas seguintes: guarda os
+    // scripts, resultados e transações das abas enquanto o usuário usa
+    // outras telas (DefinirConteudo só a retira da janela, não a descarta).
+    private TelaConsulta? _telaConsulta;
 
     // Timer de atualização automática da página atualmente aberta (ex.:
     // Active Monitor SQL Local) — registrado por quem cria o Timer, e
@@ -264,6 +270,14 @@ public partial class Menu_Raiz : Form
             return;
         }
 
+        if (_telaConsulta?.DescreverPendencias() is { } pendencias &&
+            MessageBox.Show(this, "A tela \"Consulta SQL\" tem:\n\n" + pendencias + "\n\nFechar o SQL Rocket mesmo assim?",
+                "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         if (_limpezaAssincronaPaginaAtiva is null)
         {
             return;
@@ -292,6 +306,8 @@ public partial class Menu_Raiz : Form
         // item avulso já usado em "Sair", lá embaixo), sem precisar abrir
         // nenhum grupo.
         sidebarNav.AdicionarItemSimples("inicio.bem_vindo", "Início");
+
+        sidebarNav.AdicionarItemSimples("consulta.editor", "Consulta SQL");
 
         sidebarNav.AdicionarGrupo("Informações", new[]
         {
@@ -405,12 +421,26 @@ public partial class Menu_Raiz : Form
             ctsAnterior.Dispose();
         }
 
+        if (chave != "consulta.editor" && _telaConsulta is { Parent: not null, TemTransacaoAberta: true })
+        {
+            MessageBox.Show(this,
+                "Há uma transação aberta na tela \"Consulta SQL\", que pode estar bloqueando outros usuários.\n\n" +
+                "Volte lá e confirme (COMMIT) ou desfaça (ROLLBACK) assim que puder.",
+                "SQL Rocket — transação aberta", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
         try
         {
             switch (chave)
             {
                 case "inicio.bem_vindo":
                     MostrarBoasVindas();
+                    break;
+
+                case "consulta.editor":
+                    lblTituloPagina.Text = "Consulta SQL";
+                    _telaConsulta ??= new TelaConsulta(_conectarSql, _moduloAdmin, _moduloPlanoExecucao, AbrirPlanoGraficoExterno);
+                    DefinirConteudo(_telaConsulta);
                     break;
 
                 case "info.sql":
@@ -590,6 +620,8 @@ public partial class Menu_Raiz : Form
 
         var lblFuncionalidades = CriarTituloSecaoSobre("Funcionalidades");
         var lblTextoFuncionalidades = CriarTextoSecaoSobre(
+            "• Consulta SQL — editor de T-SQL com abas, painel de objetos, plano de execução, exportação para CSV e " +
+            "análise de boas práticas antes de executar\n" +
             "• Informações — SQL (versão/edição/collation/instância) e Servidor (nome, IP, memória, " +
             "processador, HDs, versão do Windows, domínio)\n" +
             "• Índice — Fragmentação (rebuild/reorganize individual ou em lote por limiar de fragmentação, " +

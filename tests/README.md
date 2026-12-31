@@ -36,6 +36,8 @@ Só lógica **pura e offline**, que dá para verificar sem servidor nenhum:
   graph e de blocked process report (cada teste escreve seu próprio XML num
   arquivo temporário e o apaga em seguida).
 - `Modulos/Modulo_Profiler` — `MontarDdlCriarSessao` e `FiltrarEventos`.
+- `Consulta/` — separação de lotes (`GO`), regras de boas práticas, CSV e
+  formatação do editor de consultas.
 - `Modulos/Modulo_Admin.SuportaCompressaoDeBackup`.
 - `Modulos/Modulo_Manutencao.EhTipoNumericoInteiro`.
 - `Models/PlanoIndiceFaltanteDto.ScriptCriacao` — o texto que a ferramenta
