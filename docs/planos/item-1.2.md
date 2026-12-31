@@ -1,6 +1,6 @@
 # Item 1.2 — Conexão marcada como Produção, Homologação ou Desenvolvimento
 
-Situação: **tarefas 1 a 9 e correções R1 a R4 e R6 a R8 implementadas; falta a tarefa 10** (seção 8).
+Situação: **tarefas 1 a 9 e correções R1 a R4 e R6 a R8 implementadas; faltam a R10 e a tarefa 10** (seção 8).
 Ponto de partida conferido: build em Release sem erros e 261 testes passando.
 
 ## 1. Objetivo e critério de pronto
@@ -198,7 +198,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Em §8.4, copiar os limites da seção 8 deste plano ("Limites para a documentação").
   - Em `docs/ROADMAP.md`, marcar o 1.2 com `[x]`, só depois da revisão limpa. O manual do usuário fica para o item 1.3.
   - Arquivos: `docs/DOCUMENTACAO_TECNICA.md`, `docs/ROADMAP.md`.
-  - Dependência: 1 a 9, R7, R8 e a revisão do arquiteto.
+  - Dependência: 1 a 9, R7, R8, R10 e a revisão do arquiteto.
   - Aceite: as seções citam os nomes reais das classes, e a lista de operações é igual à do critério C4.
 
 Depois de cada tarefa de código: `dotnet build FerramentasDBA.sln -c Release` e `dotnet test FerramentasDBA.sln -c Release`.
@@ -236,20 +236,22 @@ Onde estiver escrito "cancele", cancele mesmo: os passos seguintes precisam das 
     "BancoQueNaoExiste"; confirme os dois. Aparecem o erro 911 e "Script interrompido", e a tabela continua com as linhas.
 15. Com a aba em `BancoDeTeste`, um lote com `USE OutroBanco` e, na linha de baixo, `SELECT * FROM` (erro de propósito);
     depois `GO` e `SELECT DB_NAME() AS Rodou`. Aparecem o erro de sintaxe e "Script interrompido", sem a coluna "Rodou".
-16. `SET SHOWPLAN_XML OFF` + `GO` + `SELECT 1 AS Rodou`, no botão "Plano estimado": o programa recusa e nada roda.
-17. Veja a tela de login e a janela de confirmação na escala do Windows que você usa (125% ou 150%): nada cortado.
+16. De novo com a aba em `BancoDeTeste`, um lote com `USE OutroBanco` e, na linha de baixo, `SELECT * FROM dbo.NaoExiste`; depois
+    `GO` e `SELECT DB_NAME() AS Rodou`. Aparece o erro 208, **sem** "Script interrompido", e "Rodou" mostra `OutroBanco`.
+17. `SET SHOWPLAN_XML OFF` + `GO` + `SELECT 1 AS Rodou`, no botão "Plano estimado": o programa recusa e nada roda.
+18. Veja a tela de login e a janela de confirmação na escala do Windows que você usa (125% ou 150%): nada cortado.
 
 **Em "Homologação"**
 
-18. Conecte em "Homologação": sem faixa, e as mesmas ações perguntam Sim/Não, com "Não" selecionado.
-19. Num lote só, sem `GO`: `USE BancoQueNaoExiste; SELECT 1 AS Rodou`. Dá o erro 911 e não mostra "Rodou". Se mostrar, avise:
+19. Conecte em "Homologação": sem faixa, e as mesmas ações perguntam Sim/Não, com "Não" selecionado.
+20. Num lote só, sem `GO`: `USE BancoQueNaoExiste; SELECT 1 AS Rodou`. Dá o erro 911 e não mostra "Rodou". Se mostrar, avise:
     dentro do lote quem interrompe é o servidor, e o limite na documentação muda.
-20. Marque "Executar em transação" e rode `UPDATE dbo.TabelaDeTeste SET Coluna = Coluna WHERE 1 = 1` (troque `Coluna` por uma
+21. Marque "Executar em transação" e rode `UPDATE dbo.TabelaDeTeste SET Coluna = Coluna WHERE 1 = 1` (troque `Coluna` por uma
     que exista) + `GO` + `USE BancoQueNaoExiste` + `GO 3` + `DELETE FROM dbo.TabelaDeTeste`. Responda Sim: um erro 911 só,
     "Script interrompido", nada apagado e a faixa de transação aberta. Clique em Desfazer e desmarque a opção.
-21. Com a aba em `BancoDeTeste`, rode `ALTER DATABASE OutroBanco SET OFFLINE WITH ROLLBACK IMMEDIATE`. Depois, `USE OutroBanco` + `GO` +
+22. Com a aba em `BancoDeTeste`, rode `ALTER DATABASE OutroBanco SET OFFLINE WITH ROLLBACK IMMEDIATE`. Depois, `USE OutroBanco` + `GO` +
     `SELECT 1 AS Rodou`: dá erro e "Script interrompido", sem "Rodou". No fim, `ALTER DATABASE OutroBanco SET ONLINE`.
-22. Só se tiver Azure SQL: `USE OutroBanco` + `GO` + `SELECT 1` dá o erro 40508, "Script interrompido" e nenhum resultado.
+23. Só se tiver Azure SQL: `USE OutroBanco` + `GO` + `SELECT 1` dá o erro 40508, "Script interrompido" e nenhum resultado.
 
 ## 6. Perguntas em aberto
 
@@ -368,7 +370,7 @@ Opcional:
 
 Depois das correções: tarefa 10, com os limites listados na seção 8.
 
-Os acréscimos ao teste manual foram juntados à lista da seção 5, numerada de 1 a 22.
+Os acréscimos ao teste manual foram juntados à lista da seção 5, numerada de 1 a 23.
 
 ## 8. Segunda revisão
 
@@ -433,7 +435,7 @@ A R5 continua opcional.
 
 ### Limites para a documentação
 
-Para a tarefa 10 copiar em §8.4, depois de R7 e R8:
+Para a tarefa 10 copiar em §8.4, depois da R10:
 
 1. Não são vistos comandos dentro de `EXEC`, SQL dinâmico, procedure ou trigger.
 2. Com apelido (`UPDATE p ... FROM Vendas.dbo.Pedido p`), é pedido o banco da aba, não o do `FROM`.
@@ -445,7 +447,32 @@ Para a tarefa 10 copiar em §8.4, depois de R7 e R8:
    quando a aba e o `USE` diferem só em maiúsculas.
 7. Banco em variável ou número (`RESTORE DATABASE @banco`, `DBCC SHRINKDATABASE (5)`) é recusado em Produção; nos outros
    ambientes, Sim/Não.
-8. `USE` que falha para os lotes seguintes, em qualquer ambiente. Dentro do mesmo lote quem decide é o servidor, e o que já rodou
-   não é desfeito. Erro em lote sem `USE` não para o script, como no SSMS.
+8. Erro no lote do `USE` para os lotes seguintes, em qualquer ambiente, quando o banco não foi trocado (e sempre nos erros 911,
+   916 e 40508). Se o `USE` funcionou e outro comando do lote deu erro, o script segue no banco novo, como no SSMS. Dentro do
+   mesmo lote quem decide é o servidor, e o que já rodou não é desfeito. Erro comum em lote sem `USE` não para o script.
 9. A proteção depende da marca escolhida no login e não substitui a permissão do login. O destino do Comparador ainda não tem
    marca (item 1.4).
+10. "Plano estimado" recusa script com `SHOWPLAN_XML`, `SHOWPLAN_ALL` ou `SHOWPLAN_TEXT` fora de texto e de comentário, mesmo com
+    `ON`. Executar (F5) aceita.
+
+### Conferência de R7 e R8
+
+Revisados 43eff0a (R7) e 7b9cd33 (R8). Build em Release: 0 erros e o mesmo aviso CA1416. Testes: 384 passando. Nada foi
+executado contra um SQL Server.
+
+- **R7: correta.** O banco é lido depois que o lote termina. O servidor avisa a troca de banco na própria resposta, e um erro
+  posterior no lote não a desfaz, então `SqlConnection.Database` deve mostrar o banco novo. Se não mostrasse, o script pararia
+  à toa, sem risco para os dados. O passo 16 do teste manual confere.
+- **R8: correta para `SHOWPLAN_XML`**, inclusive em minúsculas e com comentário no meio.
+- **Falta `SHOWPLAN_ALL` e `SHOWPLAN_TEXT`.** Não está comprovado que o `OFF` deles desligue o modo do plano XML. Se
+  desligar, um `DELETE` seguinte roda sem confirmação e sem "Somente leitura". Como a correção é de uma linha, é obrigatória
+  por precaução.
+
+- [ ] **R10. `[sonnet]` "Plano estimado" recusa também `SHOWPLAN_ALL` e `SHOWPLAN_TEXT`**
+  - Em `MexeNoShowplan`, trocar `t.Eh("SHOWPLAN_XML")` por `t.EhUmaDe("SHOWPLAN_XML", "SHOWPLAN_ALL", "SHOWPLAN_TEXT")` e ajustar
+    o comentário do método. Mensagem: "Tire o SET SHOWPLAN do script: o Plano estimado já faz isso. Nada foi executado.".
+  - Arquivos: `src/FerramentasDBA.Classes/Consulta/SessaoConsulta.cs`, `tests/FerramentasDBA.Classes.Tests/ConsultaUseTests.cs`.
+  - Dependência: R8.
+  - Aceite: teste recusa `SET SHOWPLAN_ALL OFF` e `set showplan_text off`; os testes atuais da R8 passam.
+
+**Resultado:** com a R10 feita e os testes passando, o item segue para a tarefa 10 sem nova revisão.
