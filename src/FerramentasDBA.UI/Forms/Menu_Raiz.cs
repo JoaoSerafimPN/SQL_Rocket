@@ -991,11 +991,8 @@ public partial class Menu_Raiz : Form
             // um diálogo a mais para dispensar. A verificação foi removida —
             // se o caminho realmente não existir, o próprio SQL Server devolve
             // o erro, que já é exibido no painel de mensagens da tela.
-            var confirmarExecucao = MessageBox.Show(this,
-                "Deseja executar o backup?",
-                "SQL Rocket",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (confirmarExecucao != DialogResult.Yes)
+            if (!ConfirmacaoDestrutiva.Perguntar(this, _conectarSql.ConfiguracaoAtual, banco,
+                "Deseja executar o backup?", "SQL Rocket"))
             {
                 return;
             }
@@ -1014,6 +1011,7 @@ public partial class Menu_Raiz : Form
             if (verificacaoArquivo.HasValue && verificacaoArquivo.Value.Existe && !verificacaoArquivo.Value.EhDiretorio)
             {
                 var escolha = MessageBox.Show(this,
+                    $"{ConfirmacaoBanco.Cabecalho(ServidorDaConexao, banco)}\n\n" +
                     $"O arquivo \"{caminho}\" JÁ EXISTE no servidor e provavelmente contém backups anteriores.\n\n" +
                     "• Sim = ANEXAR: o novo backup é acrescentado ao arquivo e os anteriores são preservados " +
                     "(recomendado; o Restore desta ferramenta usa sempre o backup mais recente do arquivo).\n\n" +
@@ -6110,6 +6108,7 @@ public partial class Menu_Raiz : Form
         /// <summary>Devolve o número do pedido; um carregamento anterior deixa de valer.</summary>
         public int Descartar()
         {
+            _bancoNaTela = _combo.Text.Trim();
             Carregado = null;
             var pedido = ++_pedido;
             Descartada?.Invoke();
@@ -7882,6 +7881,17 @@ public partial class Menu_Raiz : Form
             return log.ToString();
         }
 
+        // Só a coluna selecionada usa o que está nas grades; é contra este alvo que ela é conferida.
+        var carga = new CargaDoBanco(cmbBancoAlvo, ServidorDaConexao);
+        carga.Descartada += () =>
+        {
+            colunasCollationAtual.Clear();
+            gridCollations.Rows.Clear();
+            gridDetalheColunas.Rows.Clear();
+            lblCollationDbValor.Text = "—";
+            AtualizarAvisoCollationDivergente();
+        };
+
         // "Atualizar" (e a troca do combo "Database"): consulta a
         // collation do banco escolhido (script 1 do usuário) e o
         // comparativo por coluna (script 2/"VISÃO COMPARATIVA"), agrupando
@@ -7904,6 +7914,12 @@ public partial class Menu_Raiz : Form
             }
 
             btnAtualizar.Enabled = false;
+            var pedido = carga.Descartar();
+            var alvo = carga.Selecionado;
+
+            // Verdadeiro quando a resposta já não interessa: mudou o banco ou começou outra leitura.
+            bool Atrasada() => gridDetalheColunas.IsDisposed || carga.Atrasada(pedido);
+
             if (limparStatus)
             {
                 lstStatus.Items.Clear();
@@ -7914,12 +7930,20 @@ public partial class Menu_Raiz : Form
             try
             {
                 var infoBanco = await _moduloAdmin.ObterCollationDatabaseAsync(banco);
+                if (Atrasada())
+                {
+                    return;
+                }
+
                 lblCollationDbValor.Text = string.IsNullOrEmpty(infoBanco.CollationBanco) ? "N/D" : infoBanco.CollationBanco;
 
-                colunasCollationAtual.Clear();
-                colunasCollationAtual.AddRange(await _moduloAdmin.ObterComparativoCollationColunasAsync(banco));
+                var comparativo = await _moduloAdmin.ObterComparativoCollationColunasAsync(banco);
+                if (Atrasada())
+                {
+                    return;
+                }
 
-                gridCollations.Rows.Clear();
+                colunasCollationAtual.AddRange(comparativo);
                 var agrupado = colunasCollationAtual
                     .GroupBy(c => string.IsNullOrEmpty(c.CollationDaColuna) ? "(sem collation)" : c.CollationDaColuna)
                     .Select(g => new { Nome = g.Key, Ocorrencias = g.Count() })
@@ -7937,16 +7961,26 @@ public partial class Menu_Raiz : Form
                 // "Detalhe de colunas" — listagem crua de TODAS as colunas
                 // (inclusive não-texto) do banco, logo abaixo de "Collations
                 // found" (pedido do usuário).
-                gridDetalheColunas.Rows.Clear();
                 var detalheColunas = await _moduloAdmin.ObterDetalheColunasAsync(banco);
+                if (Atrasada())
+                {
+                    return;
+                }
+
                 foreach (var linha in detalheColunas)
                 {
                     gridDetalheColunas.Rows.Add(linha.Esquema, linha.Tabela, linha.NomeDaColuna, linha.TipoDeDado, linha.CollationDaColuna);
                 }
 
+                carga.Concluir(alvo);
             }
             catch (Exception ex)
             {
+                if (Atrasada())
+                {
+                    return;
+                }
+
                 lstStatus.Items.Add(ObterMensagemAmigavel(ex));
             }
             finally
@@ -8038,14 +8072,20 @@ public partial class Menu_Raiz : Form
         // coluna é alterada, as demais do banco ficam intactas.
         async Task MudarCollationColunaSelecionadaAsync()
         {
-            var banco = cmbBancoAlvo.SelectedItem as string;
             var novaCollation = cmbCollationAlvo.SelectedItem as string;
-            if (string.IsNullOrWhiteSpace(banco) || string.IsNullOrWhiteSpace(novaCollation))
+            if (cmbBancoAlvo.SelectedItem is not string || string.IsNullOrWhiteSpace(novaCollation))
             {
                 MessageBox.Show(this, "Selecione um banco de dados e uma collation de destino antes de continuar.",
                     "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+
+            if (!AlvoConfere(carga.Carregado, carga.Selecionado))
+            {
+                return;
+            }
+
+            var banco = carga.Carregado!.Banco!;
 
             if (gridDetalheColunas.CurrentRow is null)
             {
@@ -8082,7 +8122,9 @@ public partial class Menu_Raiz : Form
                 "Se algum índice não puder ser refeito, a coluna é recusada e nada muda.\n\n" +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado.\n\n" +
                 "Deseja continuar?",
-                "Confirmar alteração de collation"))
+                "Confirmar alteração de collation")
+                // A tela pode ter mudado com a confirmação aberta.
+                || !AlvoConfere(carga.Carregado, carga.Selecionado))
             {
                 return;
             }
@@ -10481,14 +10523,12 @@ public partial class Menu_Raiz : Form
                     return;
                 }
 
-                var confirmacao = MessageBox.Show(this,
+                if (!ConfirmacaoDestrutiva.Perguntar(this, _conectarSql.ConfiguracaoAtual, null,
                     $"Foram encontradas {orfas.Count} sessão(ões) de captura antigas do SQL Rocket ainda ativas no " +
                     "servidor (sobra de execuções encerradas de forma anormal). Elas continuam consumindo memória do " +
                     $"servidor até serem removidas.\n\n{string.Join(Environment.NewLine, orfas)}\n\n" +
                     "Deseja removê-las agora?",
-                    "SQL Rocket — sessões de captura antigas",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
+                    "SQL Rocket — sessões de captura antigas"))
                 {
                     return;
                 }
