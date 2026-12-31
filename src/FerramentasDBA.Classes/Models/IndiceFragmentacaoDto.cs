@@ -24,6 +24,7 @@ public sealed class IndiceFragmentacaoDto
     [DisplayName("ID do Índice")]
     public int IndiceId { get; set; }
 
+    /// <summary>Nome qualificado: esquema.tabela.</summary>
     [DisplayName("Tabela")]
     public string NomeTabela { get; set; } = string.Empty;
 

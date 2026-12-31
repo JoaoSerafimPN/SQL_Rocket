@@ -72,7 +72,7 @@ public class Modulo_Indices
         {
             await using var comandoExiste = conexao.CreateCommand();
             comandoExiste.CommandText = "SELECT OBJECT_ID(@tabela);";
-            comandoExiste.Parameters.AddWithValue("@tabela", nomeTabela);
+            comandoExiste.Parameters.AddWithValue("@tabela", IdentificadorSql.Qualificar(nomeTabela!));
             var resultadoExiste = await comandoExiste.ExecuteScalarAsync(ct);
             if (resultadoExiste is null || resultadoExiste is DBNull)
             {
@@ -92,7 +92,7 @@ public class Modulo_Indices
         comando.CommandText =
             "SELECT " +
             "    FRAG.index_id AS IndiceId, " +
-            "    OBJ.name AS NomeTabela, " +
+            "    OBJECT_SCHEMA_NAME(OBJ.object_id) + '.' + OBJ.name AS NomeTabela, " +
             "    IND.name AS NomeIndice, " +
             "    FRAG.avg_fragmentation_in_percent AS PercentualFragmentacao, " +
             "    IND.is_primary_key AS EhChavePrimaria " +
@@ -252,7 +252,7 @@ public class Modulo_Indices
         {
             ct.ThrowIfCancellationRequested();
 
-            var identificacao = $"[{indice.NomeTabela}].[{indice.NomeIndice}]";
+            var identificacao = $"{IdentificadorSql.Qualificar(indice.NomeTabela)}.[{indice.NomeIndice}]";
 
             try
             {
@@ -348,7 +348,7 @@ public class Modulo_Indices
     }
 
     /// <summary>
-    /// Lista os nomes (sem schema, igual a <see cref="IndiceFragmentacaoDto.NomeTabela"/>)
+    /// Lista os nomes (esquema.tabela, igual a <see cref="IndiceFragmentacaoDto.NomeTabela"/>)
     /// de todas as tabelas do banco — usado para popular o combo "Nome da
     /// Tabela" da tela de Fragmentação, deixando o usuário escolher a tabela
     /// numa lista em vez de digitar de cabeça.
@@ -387,7 +387,7 @@ public class Modulo_Indices
     /// ele já saiba o nome exato do índice. Exclui o HEAP (índice sem nome),
     /// igual a <see cref="ObterFragmentacaoIndicesAsync"/>.
     /// </summary>
-    /// <param name="nomeTabela">Nome da tabela (sem schema). Obrigatório — vazio retorna lista vazia sem consultar.</param>
+    /// <param name="nomeTabela">Nome da tabela (esquema.tabela). Obrigatório — vazio retorna lista vazia sem consultar.</param>
     public async Task<List<string>> ObterNomesIndicesAsync(string nomeTabela, string? nomeBanco = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(nomeTabela))
@@ -410,7 +410,7 @@ public class Modulo_Indices
             // primeira linha que voltasse (podendo mexer no índice errado).
             "WHERE IND.object_id = OBJECT_ID(@tabela) AND IND.name IS NOT NULL " +
             "ORDER BY IND.name;";
-        comando.Parameters.AddWithValue("@tabela", nomeTabela);
+        comando.Parameters.AddWithValue("@tabela", IdentificadorSql.Qualificar(nomeTabela));
 
         var resultado = new List<string>();
         await using SqlDataReader leitor = await comando.ExecuteReaderAsync(ct);
@@ -521,7 +521,7 @@ public class Modulo_Indices
         comando.CommandTimeout = 0;
         comando.CommandText =
             "SELECT " +
-            "    TB.name AS NomeTabela, " +
+            "    OBJECT_SCHEMA_NAME(TB.object_id) + '.' + TB.name AS NomeTabela, " +
             "    IX.name AS NomeIndice, " +
             "    IX.type_desc AS TipoIndice, " +
             "    VWX.leaf_insert_count AS LeafInsertCount, " +
@@ -567,131 +567,36 @@ public class Modulo_Indices
     }
 
     /// <summary>
-    /// Tipos de índice para os quais sabemos montar um CREATE INDEX/ALTER
-    /// TABLE ADD CONSTRAINT de recriação confiável (rowstore comum). Tipos
-    /// especiais (COLUNSTORE, XML, SPATIAL, índices de tabela memory-optimized
-    /// com HASH etc.) têm sintaxe de criação bem diferente — gerar um script
-    /// "genérico" errado para eles seria pior do que não gerar nenhum, já
-    /// que o usuário pediu justamente o script como garantia de segurança
-    /// antes de excluir. Nesses casos, <see cref="GerarScriptRecriacaoIndiceAsync"/>
-    /// recusa e orienta a gerar o script manualmente pelo SSMS.
-    /// </summary>
-    private static readonly HashSet<string> TiposIndiceComScriptSuportado =
-        new(StringComparer.OrdinalIgnoreCase) { "CLUSTERED", "NONCLUSTERED" };
-
-    /// <summary>
-    /// Monta um script T-SQL para recriar o índice informado, a partir dos
-    /// metadados atuais dele (sys.indexes/sys.index_columns/sys.columns) —
-    /// pedido explicitamente pelo usuário como garantia de segurança antes
-    /// de excluir um índice sem uso: "salvar um script na máquina local caso
-    /// queira criar novamente o índice". Cobre índice comum (CREATE [UNIQUE]
-    /// [NON]CLUSTERED INDEX, com colunas-chave ASC/DESC, colunas incluídas
-    /// via INCLUDE e índice filtrado via WHERE) e também chave
-    /// primária/restrição única (ALTER TABLE ADD CONSTRAINT ... PRIMARY
-    /// KEY/UNIQUE — que não aceitam INCLUDE/WHERE, então esses dois são
-    /// ignorados nesse caso, coerente com a própria sintaxe do SQL Server).
+    /// Script para recriar o índice, salvo em arquivo pela tela ANTES de
+    /// excluí-lo — pedido do usuário: "salvar um script na máquina local caso
+    /// queira criar novamente o índice".
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// Índice/tabela não encontrado, sem colunas-chave, ou tipo de índice
-    /// não suportado pela geração automática (ver <see cref="TiposIndiceComScriptSuportado"/>).
+    /// Índice não encontrado, ou que não pode ser recriado sem perder alguma coisa
+    /// (ver <see cref="PrepararRecriacaoAsync"/>).
     /// </exception>
     public async Task<string> GerarScriptRecriacaoIndiceAsync(string nomeTabela, string nomeIndice, string? nomeBanco = null, CancellationToken ct = default)
     {
-        await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
-        MudarBancoSeInformado(conexao, nomeBanco);
+        var definicao = await PrepararRecriacaoAsync(nomeTabela, nomeIndice, nomeBanco, ct);
+        var banco = string.IsNullOrWhiteSpace(nomeBanco) ? await _conexao.ObterBancoDaConexaoAsync(ct) : nomeBanco;
 
-        var metadados = await ObterMetadadosIndiceAsync(conexao, nomeTabela, nomeIndice, ct);
-
-        if (!TiposIndiceComScriptSuportado.Contains(metadados.TipoDesc))
-        {
-            throw new InvalidOperationException(
-                $"O índice \"{nomeIndice}\" é do tipo \"{metadados.TipoDesc}\", que não é suportado pela geração " +
-                "automática de script de recriação (só ROWSTORE CLUSTERED/NONCLUSTERED). Para não gerar um script " +
-                "incorreto, a exclusão foi bloqueada aqui — gere o script manualmente pelo SSMS antes de excluir.");
-        }
-
-        var (colunasChave, colunasIncluidas) = await ObterColunasIndiceAsync(conexao, nomeTabela, nomeIndice, ct);
-        if (colunasChave.Count == 0)
-        {
-            throw new InvalidOperationException($"Não foi possível determinar as colunas-chave do índice \"{nomeIndice}\".");
-        }
-
-        var colunasChaveTexto = string.Join(", ",
-            colunasChave.Select(c => $"[{IdentificadorSql.EscaparColchetes(c.Nome)}] {(c.Descendente ? "DESC" : "ASC")}"));
-
-        var cabecalho =
-            "-- Script de recriação gerado automaticamente pelo SQL Rocket\n" +
-            $"-- Tabela: [{metadados.Schema}].[{nomeTabela}]    Índice: [{nomeIndice}]\n" +
-            $"-- Gerado em: {DateTime.Now:dd/MM/yyyy HH:mm:ss}\n" +
-            "-- Guarde este arquivo ANTES de excluir o índice — é a forma de recriá-lo se precisar reverter.\n\n";
-
-        string comando;
-        if (metadados.EhChavePrimaria || metadados.EhRestricaoUnica)
-        {
-            var tipoRestricao = metadados.EhChavePrimaria ? "PRIMARY KEY" : "UNIQUE";
-            comando =
-                $"ALTER TABLE [{IdentificadorSql.EscaparColchetes(metadados.Schema)}].[{IdentificadorSql.EscaparColchetes(nomeTabela)}] " +
-                $"ADD CONSTRAINT [{IdentificadorSql.EscaparColchetes(nomeIndice)}] {tipoRestricao} {metadados.TipoDesc} ({colunasChaveTexto});";
-        }
-        else
-        {
-            var unico = metadados.EhUnico ? "UNIQUE " : "";
-            comando =
-                $"CREATE {unico}{metadados.TipoDesc} INDEX [{IdentificadorSql.EscaparColchetes(nomeIndice)}] " +
-                $"ON [{IdentificadorSql.EscaparColchetes(metadados.Schema)}].[{IdentificadorSql.EscaparColchetes(nomeTabela)}] ({colunasChaveTexto})";
-
-            if (colunasIncluidas.Count > 0)
-            {
-                var incluidasTexto = string.Join(", ", colunasIncluidas.Select(c => $"[{IdentificadorSql.EscaparColchetes(c)}]"));
-                comando += $"\nINCLUDE ({incluidasTexto})";
-            }
-
-            if (!string.IsNullOrWhiteSpace(metadados.FiltroDefinicao))
-            {
-                comando += $"\nWHERE {metadados.FiltroDefinicao}";
-            }
-
-            comando += ";";
-        }
-
-        return cabecalho + comando + "\n";
+        return ScriptIndice.MontarArquivo(definicao, _conexao.ConfiguracaoAtual?.ServerName, banco, DateTime.Now);
     }
 
     /// <summary>
-    /// Exclui o índice informado — DROP INDEX para índice comum, ou ALTER
-    /// TABLE ... DROP CONSTRAINT quando é uma chave primária/restrição
-    /// única (o SQL Server não aceita DROP INDEX nesses dois casos). NÃO
-    /// gera o script de recriação sozinho — isso é responsabilidade de
-    /// <see cref="GerarScriptRecriacaoIndiceAsync"/>, chamado e salvo em
-    /// disco pela tela ANTES de chamar este método, para garantir que o
-    /// usuário sempre tenha como recriar o índice se precisar reverter.
+    /// Exclui o índice informado — DROP INDEX, ou ALTER TABLE ... DROP CONSTRAINT
+    /// quando é chave primária/restrição única. Recusa o que o programa não saiba
+    /// recriar. O script de recriação é salvo pela tela ANTES de chamar este método
+    /// (<see cref="GerarScriptRecriacaoIndiceAsync"/>).
     /// </summary>
     public async Task ExcluirIndiceAsync(string nomeTabela, string nomeIndice, string? nomeBanco = null, IProgress<string>? mensagens = null, CancellationToken ct = default)
     {
-        await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
-        MudarBancoSeInformado(conexao, nomeBanco);
+        var definicao = await PrepararRecriacaoAsync(nomeTabela, nomeIndice, nomeBanco, ct);
+        mensagens?.Report(definicao.EhRestricao
+            ? $"Excluindo a restrição \"{nomeIndice}\" (ALTER TABLE DROP CONSTRAINT)..."
+            : $"Excluindo o índice \"{nomeIndice}\" (DROP INDEX)...");
 
-        var metadados = await ObterMetadadosIndiceAsync(conexao, nomeTabela, nomeIndice, ct);
-
-        string script;
-        if (metadados.EhChavePrimaria || metadados.EhRestricaoUnica)
-        {
-            script =
-                $"ALTER TABLE [{IdentificadorSql.EscaparColchetes(metadados.Schema)}].[{IdentificadorSql.EscaparColchetes(nomeTabela)}] " +
-                $"DROP CONSTRAINT [{IdentificadorSql.EscaparColchetes(nomeIndice)}];";
-            mensagens?.Report($"Excluindo a restrição \"{nomeIndice}\" (ALTER TABLE DROP CONSTRAINT)...");
-        }
-        else
-        {
-            script =
-                $"DROP INDEX [{IdentificadorSql.EscaparColchetes(nomeIndice)}] ON [{IdentificadorSql.EscaparColchetes(metadados.Schema)}].[{IdentificadorSql.EscaparColchetes(nomeTabela)}];";
-            mensagens?.Report($"Excluindo o índice \"{nomeIndice}\" (DROP INDEX)...");
-        }
-
-        await using SqlCommand comando = conexao.CreateCommand();
-        comando.CommandText = script;
-        comando.CommandTimeout = 0;
-        await comando.ExecuteNonQueryAsync(ct);
+        await ExecutarNonQueryAsync(ScriptIndice.MontarExclusao(definicao), nomeBanco, ct);
 
         mensagens?.Report($"Índice \"{nomeIndice}\" excluído com sucesso.");
     }
@@ -831,91 +736,6 @@ public class Modulo_Indices
         return linhas;
     }
 
-    private sealed record MetadadosIndice(
-        string Schema, bool EhUnico, bool EhChavePrimaria, bool EhRestricaoUnica, string TipoDesc, string? FiltroDefinicao);
-
-    private static async Task<MetadadosIndice> ObterMetadadosIndiceAsync(SqlConnection conexao, string nomeTabela, string nomeIndice, CancellationToken ct)
-    {
-        await using var comando = conexao.CreateCommand();
-        comando.CommandText =
-            "SELECT " +
-            "    OBJECT_SCHEMA_NAME(TB.object_id) AS Schema_, " +
-            "    IX.is_unique AS EhUnico, " +
-            "    IX.is_primary_key AS EhChavePrimaria, " +
-            "    IX.is_unique_constraint AS EhRestricaoUnica, " +
-            "    IX.type_desc AS TipoDesc, " +
-            "    IX.filter_definition AS FiltroDefinicao " +
-            "FROM sys.indexes AS IX " +
-            "JOIN sys.objects AS TB ON TB.object_id = IX.object_id " +
-            // OBJECT_ID(@tabela) em vez de comparar por OBJ.name/TB.name: resolve
-            // corretamente tanto "Tabela" quanto "schema.Tabela" e elimina a
-            // AMBIGUIDADE de nome — antes, com dbo.Log e auditoria.Log tendo
-            // ambos um IX_Data, a consulta casava as duas e o código usava a
-            // primeira linha que voltasse (podendo mexer no índice errado).
-            "WHERE IX.object_id = OBJECT_ID(@tabela) AND IX.name = @indice;";
-        comando.Parameters.AddWithValue("@tabela", nomeTabela);
-        comando.Parameters.AddWithValue("@indice", nomeIndice);
-
-        await using var leitor = await comando.ExecuteReaderAsync(ct);
-        if (!await leitor.ReadAsync(ct))
-        {
-            throw new InvalidOperationException($"Índice \"{nomeIndice}\" não encontrado na tabela \"{nomeTabela}\".");
-        }
-
-        return new MetadadosIndice(
-            leitor.GetString(leitor.GetOrdinal("Schema_")),
-            leitor.GetBoolean(leitor.GetOrdinal("EhUnico")),
-            leitor.GetBoolean(leitor.GetOrdinal("EhChavePrimaria")),
-            leitor.GetBoolean(leitor.GetOrdinal("EhRestricaoUnica")),
-            leitor.GetString(leitor.GetOrdinal("TipoDesc")),
-            leitor.IsDBNull(leitor.GetOrdinal("FiltroDefinicao")) ? null : leitor.GetString(leitor.GetOrdinal("FiltroDefinicao")));
-    }
-
-    private static async Task<(List<(string Nome, bool Descendente)> Chave, List<string> Incluidas)> ObterColunasIndiceAsync(
-        SqlConnection conexao, string nomeTabela, string nomeIndice, CancellationToken ct)
-    {
-        await using var comando = conexao.CreateCommand();
-        comando.CommandText =
-            "SELECT " +
-            "    C.name AS NomeColuna, " +
-            "    IC.is_descending_key AS Descendente, " +
-            "    IC.is_included_column AS Incluida " +
-            "FROM sys.index_columns AS IC " +
-            "JOIN sys.columns AS C ON C.object_id = IC.object_id AND C.column_id = IC.column_id " +
-            "JOIN sys.indexes AS IX ON IX.object_id = IC.object_id AND IX.index_id = IC.index_id " +
-            "JOIN sys.objects AS TB ON TB.object_id = IX.object_id " +
-            // OBJECT_ID(@tabela) em vez de comparar por OBJ.name/TB.name: resolve
-            // corretamente tanto "Tabela" quanto "schema.Tabela" e elimina a
-            // AMBIGUIDADE de nome — antes, com dbo.Log e auditoria.Log tendo
-            // ambos um IX_Data, a consulta casava as duas e o código usava a
-            // primeira linha que voltasse (podendo mexer no índice errado).
-            "WHERE IX.object_id = OBJECT_ID(@tabela) AND IX.name = @indice " +
-            "ORDER BY IC.is_included_column, IC.key_ordinal, IC.index_column_id;";
-        comando.Parameters.AddWithValue("@tabela", nomeTabela);
-        comando.Parameters.AddWithValue("@indice", nomeIndice);
-
-        var chave = new List<(string, bool)>();
-        var incluidas = new List<string>();
-
-        await using var leitor = await comando.ExecuteReaderAsync(ct);
-        while (await leitor.ReadAsync(ct))
-        {
-            var nome = leitor.GetString(leitor.GetOrdinal("NomeColuna"));
-            var incluida = leitor.GetBoolean(leitor.GetOrdinal("Incluida"));
-            if (incluida)
-            {
-                incluidas.Add(nome);
-            }
-            else
-            {
-                var descendente = leitor.GetBoolean(leitor.GetOrdinal("Descendente"));
-                chave.Add((nome, descendente));
-            }
-        }
-
-        return (chave, incluidas);
-    }
-
     /// <summary>
     /// Retorna as sugestões de índice apontadas pelo otimizador do SQL
     /// Server — script exato fornecido pelo usuário ("Listagem 2": TOP 15
@@ -972,7 +792,7 @@ public class Modulo_Indices
 
         if (tabelaInformada)
         {
-            comando.Parameters.AddWithValue("@tabela", nomeTabela);
+            comando.Parameters.AddWithValue("@tabela", IdentificadorSql.Qualificar(nomeTabela!));
         }
 
         var resultado = new List<IndiceSugeridoDto>();
@@ -1107,7 +927,7 @@ public class Modulo_Indices
         comando.CommandTimeout = 0;
         comando.CommandText =
             "SELECT " +
-            "    TB.name AS NomeTabela, " +
+            "    OBJECT_SCHEMA_NAME(TB.object_id) + '.' + TB.name AS NomeTabela, " +
             "    IX.name AS NomeIndice, " +
             "    VW.user_seeks AS UserSeeks, " +
             "    VW.user_scans AS UserScans, " +

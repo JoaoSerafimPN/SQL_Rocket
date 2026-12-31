@@ -107,6 +107,23 @@ public static class ScriptIndice
         ? $"ALTER TABLE {Tabela(def)} DROP CONSTRAINT {Nome(def.Nome)};"
         : $"DROP INDEX {Nome(def.Nome)} ON {Tabela(def)};";
 
+    /// <summary>
+    /// Conteúdo do arquivo salvo antes de excluir o índice. Nos comentários, quebra
+    /// de linha em nome vira espaço: senão o resto do nome sairia do comentário e
+    /// seria executado como comando.
+    /// </summary>
+    public static string MontarArquivo(DefinicaoIndice def, string? servidor, string? banco, DateTime geradoEm)
+    {
+        static string Linha(string texto) => "-- " + texto.ReplaceLineEndings(" ") + "\n";
+
+        return Linha("Script de recriação gerado automaticamente pelo SQL Rocket") +
+            Linha($"Servidor: {servidor}    Banco: {banco}") +
+            Linha($"Tabela: {Tabela(def)}    Índice: {Nome(def.Nome)}") +
+            Linha($"Gerado em: {geradoEm:dd/MM/yyyy HH:mm:ss}") +
+            Linha("Guarde este arquivo ANTES de excluir o índice — é a forma de recriá-lo se precisar reverter.") +
+            "\n" + MontarRecriacao(def) + "\n";
+    }
+
     public static string MontarRecriacao(DefinicaoIndice def)
     {
         var colunas = string.Join(", ", def.Colunas.Select(c => $"{Nome(c.Nome)} {(c.Descendente ? "DESC" : "ASC")}"));

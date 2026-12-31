@@ -25,6 +25,7 @@ namespace FerramentasDBA.Classes.Models;
 /// </remarks>
 public sealed class IndiceNaoUtilizadoDto
 {
+    /// <summary>Nome qualificado: esquema.tabela.</summary>
     [DisplayName("Tabela")]
     public string NomeTabela { get; set; } = string.Empty;
 

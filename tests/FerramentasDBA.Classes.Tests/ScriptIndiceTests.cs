@@ -177,6 +177,21 @@ public class ScriptIndiceTests
     }
 
     [Fact]
+    public void Arquivo_QuebraDeLinhaNoNomeNaoSaiDoComentario()
+    {
+        var indice = Indice("dbo", "Cli\r\nDROP TABLE x;", "IX\nDROP TABLE y;");
+
+        var arquivo = ScriptIndice.MontarArquivo(indice, "srv\nSHUTDOWN;", "Vendas", new DateTime(2026, 1, 2, 3, 4, 5));
+
+        var comando = ScriptIndice.MontarRecriacao(indice);
+        var cabecalho = arquivo[..arquivo.IndexOf("\n\n", StringComparison.Ordinal)];
+        Assert.All(cabecalho.Split('\n'), linha => Assert.StartsWith("-- ", linha));
+        Assert.DoesNotContain('\r', cabecalho);
+        Assert.Contains("-- Servidor: srv SHUTDOWN;    Banco: Vendas", cabecalho);
+        Assert.EndsWith("\n\n" + comando + "\n", arquivo);
+    }
+
+    [Fact]
     public void Lote_RecriaTodoIndiceExcluidoUmaVezESoEles()
     {
         var comum = Indice(nome: "IX_Comum");

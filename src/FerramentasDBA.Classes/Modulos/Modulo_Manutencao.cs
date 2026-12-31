@@ -301,7 +301,7 @@ public class Modulo_Manutencao
             "JOIN sys.types AS ty ON c.user_type_id = ty.user_type_id " +
             "WHERE i.object_id = OBJECT_ID(@tabela) AND i.is_primary_key = 1 " +
             "ORDER BY ic.key_ordinal;";
-        comando.Parameters.AddWithValue("@tabela", nomeTabela);
+        comando.Parameters.AddWithValue("@tabela", IdentificadorSql.Qualificar(nomeTabela));
 
         var resultado = new List<ChavePrimariaColunaDto>();
         await using SqlDataReader leitor = await comando.ExecuteReaderAsync(ct);
@@ -340,7 +340,7 @@ public class Modulo_Manutencao
             "WHERE c.object_id = OBJECT_ID(@tabela) " +
             "  AND ty.name IN ('date', 'datetime', 'datetime2', 'smalldatetime', 'datetimeoffset') " +
             "ORDER BY c.column_id;";
-        comando.Parameters.AddWithValue("@tabela", nomeTabela);
+        comando.Parameters.AddWithValue("@tabela", IdentificadorSql.Qualificar(nomeTabela));
 
         var resultado = new List<string>();
         await using SqlDataReader leitor = await comando.ExecuteReaderAsync(ct);
