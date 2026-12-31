@@ -38,21 +38,22 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   - Na Limpeza, com o campo do banco vazio, recusar a exclusão em vez de usar o banco do login.
   - Teste automático da regra que compara o carregado com o selecionado, e passos no teste manual.
   - *Código pronto; os testes em servidor ainda não foram feitos (passos 17 a 20 do roteiro no fim deste arquivo).*
-- [ ] **1.7 Nada perdido em silêncio e dicas soltas.** *Fazer antes do 1.3 (versão 1.1.0).*
+- [x] **1.7 Nada perdido em silêncio e dicas soltas.** *Fazer antes do 1.3 (versão 1.1.0).*
   - Comparador de Índices: filtro, fill factor, compressão, filegroup e as outras opções entram na comparação e
     na recriação. O que não der para preservar é recusado, com o motivo, inclusive quando o filegroup ou a
     partição não existe no lado alterado.
-  - Rebuild: não trocar mais `PAD_INDEX`, os dois bloqueios (`ALLOW_ROW_LOCKS` e `ALLOW_PAGE_LOCKS`) nem
-    `STATISTICS_NORECOMPUTE` do índice.
+  - Rebuild: não trocar mais `PAD_INDEX` nem os dois bloqueios (`ALLOW_ROW_LOCKS` e `ALLOW_PAGE_LOCKS`), e repetir o `STATISTICS_NORECOMPUTE` lido antes.
   - Collation: recusar coluna com máscara (`MASKED`) ou `SPARSE`, com o motivo.
+  - Comparador de Banco de dados: manter a collation da coluna que já existe, criar coluna e tabela novas com a do lado copiado, recusar `MASKED` e `SPARSE` e mostrar a collation diferente só como informação.
   - Editor: a confirmação de comando crítico mostra os bancos atingidos em todos os ambientes.
   - Dicas de células que ficam soltas na tela depois de trocar de página.
   - Corrigir duas frases antigas da documentação técnica.
+  - *Código pronto; os testes em servidor e na tela ainda não foram feitos (passos 21 a 25 do roteiro no fim deste arquivo).*
 - [ ] **1.3 Versão 1.1.0:** atualizar os dois `.csproj`, `installer/Product.wxs`, a tela Sobre e
   o manual; gerar o instalador e publicar em Releases no GitHub.
   - *Conferir antes de gerar o instalador (testes do editor que ainda não foram feitos):* tabela
     `#temporária` entre execuções; limite de 1.000 linhas; "Somente leitura"; plano estimado e plano
-    real; fechar com transação aberta; Azure SQL; lista de bancos (passos 14 a 16); gravação no alvo carregado (passos 17 a 20).
+    real; fechar com transação aberta; Azure SQL; lista de bancos (passos 14 a 16); gravação no alvo carregado (passos 17 a 25).
 - [ ] **1.4 Comparador: ambiente do servidor de destino.** Marcar também o ambiente do servidor de
   destino no Comparador e pedir o nome do banco antes de aplicar em Produção.
 - [ ] **1.5 Listas de bancos das outras telas.** Recarregar a lista ao abrir o combo e não escolher outro
@@ -148,3 +149,8 @@ usam dois bancos de teste, `AlvoA` e `AlvoB`, com `dbo.TabelaAlvo` em cada um (g
     banco escolhido, nada é excluído.
 20. Mudar a collation de uma coluna com índice comum: o índice volta igual. Numa coluna de chave primária usada por
     outra tabela: é recusada, e os índices continuam lá.
+21. Active Monitor com atualização de 1 segundo: abrir a dica de uma célula cortada e trocar de tela, dez vezes. Nenhuma dica fica solta, e elas continuam abrindo ao voltar à Consulta SQL.
+22. Comparador de Índices: dois índices que só diferem no filtro aparecem como "Diferente"; aplicar leva as opções. Índice com descrição, particionado ou de filegroup que não existe do outro lado é recusado.
+23. Rebuild de um índice com `PAD_INDEX`, bloqueio de página desligado e `STATISTICS_NORECOMPUTE`: as opções continuam. Collation de coluna com máscara ou `SPARSE` é recusada.
+24. Editor em Homologação, com um comando que cita outro banco: a pergunta mostra os bancos atingidos.
+25. Comparador de Banco de dados: aumentar uma coluna de collation diferente mantém a collation dela; tabela nova sai com a collation do lado copiado; coluna com máscara ou `SPARSE` é recusada antes da pergunta.

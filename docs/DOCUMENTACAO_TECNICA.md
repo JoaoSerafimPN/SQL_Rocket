@@ -17,8 +17,7 @@ plano de execução, Profiler via Extended Events).
 
 O nome de exibição do aplicativo é "SQL Rocket"; o namespace/projetos internos
 permanecem `FerramentasDBA.Classes` / `FerramentasDBA.UI` (rename só de marca, não de
-identidade técnica — decisão deliberada para não arriscar quebrar referências sem um
-compilador disponível para validar, ver seção 10).
+identidade técnica — decisão deliberada para não arriscar quebrar referências).
 
 ## 2. Estrutura da solução
 
@@ -65,10 +64,7 @@ Isso existe para a camada de negócio poder, no futuro, ser reaproveitada fora d
 
 ## 3. Compilação e publicação
 
-Não há um ambiente com `dotnet`/Visual Studio disponível para a equipe que mantém este
-documento gerar builds reais — todo o desenvolvimento recente foi validado por revisão
-manual de código e checagem de balanceamento de chaves/parênteses, **não por compilação
-real**. Antes de qualquer publicação em produção:
+Antes de qualquer publicação em produção:
 
 ```powershell
 dotnet build FerramentasDBA.sln -c Release
@@ -136,7 +132,7 @@ Cada módulo cobre uma área do menu lateral e recebe `Conectar_SQL` no construt
 | Módulo | Cobre (menu) | Permissões/dependências especiais |
 |---|---|---|
 | `Modulo_Admin` | Collation, Segurança (Logs/Usuários), Backup (Full/Restore) | `xp_fixeddrives`, `xp_fileexist`, `xp_enumerrorlogs`, `xp_readerrorlog` (EXECUTE, não exigem sysadmin); leitura/gravação de papéis e permissões granulares de servidor/banco (`VIEW SERVER STATE`, `VIEW ANY DEFINITION`, `ALTER ANY LOGIN`, `ALTER TRACE`, `CONTROL SERVER` entre as documentadas) |
-| `Modulo_Comparador` | Comparador (Índices, Banco de dados) | Duas conexões simultâneas (origem/destino); `AplicarIndicesAsync`/`AplicarBancosAsync` rodam em transação única por lote |
+| `Modulo_Comparador` | Comparador (Índices, Banco de dados) | Duas conexões simultâneas (origem/destino); `AplicarIndicesAsync`/`AplicarBancosAsync` rodam em transação única por lote. No Comparador de Banco de dados, coluna que já existe mantém a collation atual do lado alterado, e coluna ou tabela nova usa a do lado copiado; `MASKED` ou `SPARSE` em qualquer lado são recusados antes da pergunta |
 | `Modulo_Deadlock` | Manutenção > Headblock e DeadLock | 100% offline (`.xel` via `Microsoft.SqlServer.XEvent.XELite`, `.xml` via `System.Xml.Linq`); sem conexão a banco |
 | `Modulo_Desempenho` | Desempenho (Top N), Monitoramento (Active Monitor Local/Azure) | DMVs (`sys.dm_exec_*`, `sys.dm_db_resource_stats`); Active Monitor Azure usa consultas próprias, não reaproveita as do Local (histórico: `VIEW SERVER PERFORMANCE STATE` negado no ambiente Azure do usuário) |
 | `Modulo_Indices` | Índice (Fragmentação, nunca utilizados, sugeridos, mais utilizados) | DMVs `sys.dm_db_index_physical_stats`, `sys.dm_db_index_usage_stats`, `sys.dm_db_missing_index_*` |
@@ -170,7 +166,7 @@ conecta. Trocar o servidor volta o campo para "(escolha)", porque a escolha vale
 servidor só. A escolha é gravada em `ConexaoSalvaDto.Classificacao` e vai para
 `ConnectionSettings.Classificacao`.
 
-### 7.2 Janela principal (`Menu_Raiz.cs`, ~9.700 linhas)
+### 7.2 Janela principal (`Menu_Raiz.cs`, mais de 11 mil linhas)
 
 Não usa MDI apesar de comentários/README antigos mencionarem isso — o padrão real é um
 menu lateral (`SidebarNav`) + um único painel de conteúdo (`pnlCorpoConteudo`), trocado a
@@ -182,6 +178,8 @@ cada navegação por `DefinirConteudo(Control)`. Cada página é construída por
 Profiler) e dispara (fire-and-forget) qualquer limpeza assíncrona pendente no servidor
 (ex.: encerrar uma sessão de Extended Events órfã do Profiler) — importante lembrar disso
 ao criar uma página nova que abra um Timer ou uma sessão de longa duração no servidor.
+
+Quanto às dicas, `DefinirConteudo` desliga `ShowCellToolTips` das grades da página que sai, fecha todas as dicas abertas (`DicasAbertas.FecharTodas`) e só então tira os controles antigos. Depois, religa as dicas das grades da página nova e fecha de novo 0,9 s depois, porque a dica do teclado pode abrir com atraso.
 
 **Faixa de Produção (item 1.2):** conectado em Produção, `MostrarFaixaProducao` põe uma faixa
 vermelha no topo, com o nome do servidor. Ela é o último controle adicionado ao formulário,
@@ -261,7 +259,7 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
     do servidor de destino.
   - No arquivo de backup que já existe, "Sim" (anexar) continua como padrão de propósito: "Não" sobrescreve e apaga
     os backups anteriores.
-- **Limites que continuam (item 1.6)**, ainda sem correção:
+- **Limites que continuam (itens 1.6 e 1.7)**, ainda sem correção:
   - Um `sysadmin` dado por outro caminho (grupo do Windows, por exemplo) não é avisado.
   - Se o "outro servidor" digitado no Comparador for o próprio servidor de Produção, ele ainda não tem marca, e a
     pergunta é Sim/Não (item 1.4).
@@ -280,8 +278,22 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
     para ver.
   - Queda da conexão durante o `COMMIT` (collation e Comparador): o programa não sabe se gravou. Ele avisa, e a pessoa
     confere.
-  - Editor, fora de Produção: a pergunta mostra o banco da aba, mesmo que o comando cite outro banco pelo nome. Em
-    Produção, pergunta pelo banco realmente atingido.
+  - Comparador de Índices: se um banco tiver índices que só diferem em maiúsculas na mesma tabela, a comparação para com a mensagem. Nada é alterado.
+  - Comparadores: cada leitura do catálogo tem limite de 30 segundos. Em banco muito grande, ou com outra sessão alterando estrutura, pode dar erro de tempo. Nada é alterado; tente de novo.
+  - Rebuild: índice sem linha em `sys.stats` não é reconstruído, e a tela diz o motivo. Pode acontecer com índice XML e espacial. Columnstore pode ser recusado pelo SQL Server, por causa da opção repetida.
+  - Rebuild: estatística incremental por partição (`STATISTICS_INCREMENTAL`) e amostra fixa da estatística não são lidas nem repetidas.
+  - Comparador de Banco de dados: coluna `ROWGUIDCOL`, com `IDENTITY NOT FOR REPLICATION` ou de tipo criado pelo usuário, em qualquer lado, é recusada. A definição do tipo não é comparada. Isso aparece só na coluna "Observação": o resumo pode dizer "Tudo igual!" mesmo assim.
+  - Comparador de Banco de dados: coluna e tabela novas saem sem chave, índice, `DEFAULT`, `CHECK`, descrição, gatilho e opções da tabela, e o `IDENTITY` recomeça como (1,1). A pergunta avisa.
+  - Comparador de Banco de dados: a dimensão do tipo `vector` (SQL Server 2025 e Azure SQL) não é comparada, e criar uma coluna dessas dá erro.
+  - Dicas: depois de trocar de tela com o foco ainda na grade de resultado, a dica do teclado pode não abrir ao voltar. A do mouse abre.
+  - Comparador de Índices: índice clustered não é aplicado em tabela que é particionada no lado alterado; é recusado, com o motivo.
+  - Comparador de Índices: aplicar um clustered sem compressão numa tabela comprimida tira a compressão da tabela inteira, que passa a ocupar mais espaço. A pergunta não avisa.
+  - Confirmação em Produção: a janela não rola. Com muitos itens e o Windows em 125% ou 150%, os botões podem ficar fora da tela. Esc cancela; aplique menos itens por vez.
+  - As faixas de partição não são comparadas.
+  - Tabela que não existe no lado alterado, ou opção que a versão dele não conhece, é recusada pelo SQL Server, e a transação inteira volta.
+  - No Comparador de Banco de dados, esquema que não existe no lado alterado, collation que a versão dele não conhece ou coluna presa a chave, índice ou `CHECK`: o SQL Server recusa, e a transação inteira volta. Opções da tabela (compressão, em memória, temporal) não são comparadas nem copiadas.
+  - Se alguém mudar uma coluna entre a última conferência e o comando (segundos), vale a definição lida.
+  - Resultado de consulta que termina enquanto outra tela está aberta pode, raramente, abrir uma dica do teclado. Ela fecha na próxima troca de página.
 - **Aviso de instância remota no Backup/Restore**: ao detectar que a instância conectada
   está em outra máquina, os 4 seletores de arquivo (Backup Full, Restore × 3 campos) não
   abrem mais o diálogo nativo do Windows (que mostraria discos da máquina cliente, não do
@@ -407,8 +419,7 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
 8. Em Usuários e permissões, cada aba tem a própria lista: a conferência só acontece ao atualizar aquela aba.
 9. As listas das outras telas só são refeitas ao sair e voltar à tela (item 1.5 do `ROADMAP.md`).
 
-**Limites para a documentação** (copiados do plano `docs/planos/item-1.2.md`, seção 8, com as
-correções R7, R8 e R10):
+**Limites da confirmação de comandos críticos:**
 
 1. Não são vistos comandos dentro de `EXEC`, SQL dinâmico, procedure ou trigger.
 2. Com apelido (`UPDATE p ... FROM Vendas.dbo.Pedido p`), é pedido o banco da aba, não o do `FROM`.
@@ -419,7 +430,7 @@ correções R7, R8 e R10):
 6. Pode perguntar a mais: ao criar procedure com `DELETE` sem `WHERE`, em `DROP INDEX` de tabela temporária, e uma vez por grafia
    quando a aba e o `USE` diferem só em maiúsculas.
 7. Banco em variável ou número (`RESTORE DATABASE @banco`, `DBCC SHRINKDATABASE (5)`) é recusado em Produção; nos outros
-   ambientes, Sim/Não.
+   ambientes, Sim/Não, com "não identificado" no lugar do nome do banco.
 8. Erro no lote do `USE` para os lotes seguintes, em qualquer ambiente, quando o banco não foi trocado (e sempre nos erros 911,
    916 e 40508). Se o `USE` funcionou e outro comando do lote deu erro, o script segue no banco novo, como no SSMS. Dentro do
    mesmo lote quem decide é o servidor, e o que já rodou não é desfeito. Erro comum em lote sem `USE` não para o script.
@@ -430,13 +441,13 @@ correções R7, R8 e R10):
 
 ## 9. Limitações conhecidas
 
-- `Menu_Raiz.cs` é um único arquivo de ~9.700 linhas cobrindo todas as telas — funcional,
+- `Menu_Raiz.cs` é um único arquivo de mais de 11 mil linhas cobrindo todas as telas — funcional,
   mas dificulta revisão/merge em equipe; um refactor futuro para dividir por área
   (partial classes ou telas próprias) reduziria conflito de merge.
 - `EscaparColchetes`/`EscaparAspaSimples` estão duplicados em vários módulos em vez de
   centralizados em um utilitário compartilhado.
 - `ScriptLoader` existe e está pronto, mas não é usado — todo T-SQL está inline (ver §5).
-- Sem suíte de testes automatizados no repositório.
+- Os testes automáticos cobrem só a camada `Classes`, sem SQL Server e sem telas (ver §8.2).
 - `AzureActiveDirectory` em `TipoAutenticacao` está definido mas não exposto na UI (a tela
   de login usa autenticação SQL fixa) e o `TODO` no código nota que os modos AAD
   Interactive/Default/Service Principal ainda não foram implementados de verdade.
@@ -453,15 +464,12 @@ correções R7, R8 e R10):
     - clustered de view indexada, clustered de tabela com FILESTREAM e tabela em memória;
     - chave primária, restrição única ou índice único usado por chave estrangeira.
     - Columnstore, XML, espacial, HASH e outros tipos já eram recusados.
+  - Coluna com máscara (`MASKED`) ou `SPARSE` é recusada antes de qualquer alteração (`ScriptColuna.MotivosDeProtecao`). O Comparador de Banco de dados usa a mesma regra (`ScriptColuna.Motivos`).
   - O script de recriação repete colunas, ordem `DESC`, `INCLUDE`, `WHERE`, único, clustered, chave primária e
     restrição única, e também `FILLFACTOR`, `PAD_INDEX`, `IGNORE_DUP_KEY`, locks, `STATISTICS_NORECOMPUTE`,
     `OPTIMIZE_FOR_SEQUENTIAL_KEY`, compressão e filegroup. `ONLINE`, `SORT_IN_TEMPDB` e `MAXDOP` não ficam no
     índice. Ressalva: uma restrição com nome gerado pelo SQL Server volta com o mesmo nome, mas marcada como nome
     dado por uma pessoa.
-- Nenhuma mudança recente foi validada por compilação real (sem `dotnet`/Visual Studio no
-  ambiente onde o código tem sido editado) — só revisão manual e checagem de
-  balanceamento de chaves/parênteses. **Sempre compilar e testar manualmente no Visual
-  Studio antes de publicar uma nova versão.**
 
 ## 10. Checklist recomendado antes de publicar uma nova versão
 
