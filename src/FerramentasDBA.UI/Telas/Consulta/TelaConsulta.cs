@@ -98,6 +98,14 @@ internal sealed class TelaConsulta : UserControl
         pagina.Controls.Add(consulta);
         consulta.TituloMudou += (_, _) =>
             pagina.Text = (consulta.CaminhoArquivo is { } arquivo ? Path.GetFileName(arquivo) : nome) + (consulta.Alterado ? " *" : string.Empty);
+        // Todas as abas: quem mais perde o banco é a outra, não a que rodou o script.
+        consulta.BancosMudaram += (_, _) =>
+        {
+            foreach (var aba in Consultas.ToList())
+            {
+                _ = aba.RecarregarBancosAsync();
+            }
+        };
         _abas.TabPages.Add(pagina);
         _abas.SelectedTab = pagina;
         consulta.Focar();

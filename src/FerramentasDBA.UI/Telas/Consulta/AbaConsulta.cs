@@ -115,6 +115,9 @@ internal sealed class AbaConsulta : UserControl
     /// <summary>O nome ou o indicador de alteração mudou.</summary>
     public event EventHandler? TituloMudou;
 
+    /// <summary>A aba executou um script que cria, apaga, altera ou restaura bancos.</summary>
+    public event EventHandler? BancosMudaram;
+
     public string? CaminhoArquivo { get; private set; }
 
     public bool Alterado { get; private set; }
@@ -524,7 +527,8 @@ internal sealed class AbaConsulta : UserControl
         }
 
         // CREATE, ALTER e DROP mudam o que o painel e o autocompletar mostram.
-        if (!somentePlano && AnalisadorBoasPraticas.MudaEstrutura(script))
+        var mexeEmBancos = !somentePlano && AnalisadorBoasPraticas.MexeEmBancos(script);
+        if (mexeEmBancos || (!somentePlano && AnalisadorBoasPraticas.MudaEstrutura(script)))
         {
             _ = _objetos.CarregarAsync();
         }
@@ -532,6 +536,12 @@ internal sealed class AbaConsulta : UserControl
         SelecionarBancoAtual();
         AtualizarEstado();
         _editor.Focar();
+
+        // Vale também com erro ou cancelamento: parte do script pode ter rodado.
+        if (mexeEmBancos)
+        {
+            BancosMudaram?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private async Task<(int Inicio, IReadOnlyList<SugestaoSql> Itens)?> BuscarSugestoesAsync(string script, int cursor)
