@@ -858,6 +858,7 @@ public class Modulo_Admin
         await using SqlCommand comando = conexao.CreateCommand();
         comando.CommandText =
             "SELECT " +
+            "    s.name AS Esquema, " +
             "    t.name AS Tabela, " +
             "    c.name AS NomeDaColuna, " +
             "    type_name(c.user_type_id) AS TipoDeDado, " +
@@ -869,6 +870,7 @@ public class Modulo_Admin
         comando.CommandTimeout = 60;
 
         await using SqlDataReader leitor = await comando.ExecuteReaderAsync(ct);
+        var idxEsquema = leitor.GetOrdinal("Esquema");
         var idxTabela = leitor.GetOrdinal("Tabela");
         var idxColuna = leitor.GetOrdinal("NomeDaColuna");
         var idxTipo = leitor.GetOrdinal("TipoDeDado");
@@ -878,6 +880,7 @@ public class Modulo_Admin
         {
             linhas.Add(new DetalheColunaDto
             {
+                Esquema = leitor.GetString(idxEsquema),
                 Tabela = leitor.GetString(idxTabela),
                 NomeDaColuna = leitor.GetString(idxColuna),
                 TipoDeDado = leitor.IsDBNull(idxTipo) ? string.Empty : leitor.GetString(idxTipo),
@@ -938,7 +941,8 @@ public class Modulo_Admin
     /// risco de injeção.
     /// </summary>
     public async Task<List<ScriptAlteracaoColunaDto>> GerarScriptsAlteracaoCollationColunasAsync(
-        string nomeBanco, string novaCollation, string? nomeTabela = null, string? nomeColuna = null, CancellationToken ct = default)
+        string nomeBanco, string novaCollation, string? nomeTabela = null, string? nomeColuna = null, CancellationToken ct = default,
+        string? nomeEsquema = null)
     {
         if (!RegexNomeCollationValido.IsMatch(novaCollation))
         {
@@ -984,11 +988,13 @@ public class Modulo_Admin
             // desta tela.
             "  AND c.is_computed = 0 " +
             "  AND t.is_ms_shipped = 0 " +
+            "  AND (@nomeEsquema IS NULL OR s.name = @nomeEsquema) " +
             "  AND (@nomeTabela IS NULL OR t.name = @nomeTabela) " +
             "  AND (@nomeColuna IS NULL OR c.name = @nomeColuna);";
         comando.CommandTimeout = 60;
         comando.Parameters.AddWithValue("@nomeTabela", (object?)nomeTabela ?? DBNull.Value);
         comando.Parameters.AddWithValue("@nomeColuna", (object?)nomeColuna ?? DBNull.Value);
+        comando.Parameters.AddWithValue("@nomeEsquema", (object?)nomeEsquema ?? DBNull.Value);
 
         await using SqlDataReader leitor = await comando.ExecuteReaderAsync(ct);
         var idxEsquema = leitor.GetOrdinal("Esquema");
@@ -1085,9 +1091,16 @@ public class Modulo_Admin
     /// durante sua execução (comportamento padrão do comando).
     /// </summary>
     public async Task<List<ResultadoAlteracaoColunaDto>> AlterarCollationColunasAsync(
-        string nomeBanco, string novaCollation, string? nomeTabela = null, string? nomeColuna = null, IProgress<string>? mensagens = null, CancellationToken ct = default)
+        string nomeBanco, string novaCollation, string? nomeTabela = null, string? nomeColuna = null, IProgress<string>? mensagens = null, CancellationToken ct = default,
+        string? nomeEsquema = null)
     {
-        var scripts = await GerarScriptsAlteracaoCollationColunasAsync(nomeBanco, novaCollation, nomeTabela, nomeColuna, ct);
+        // Só pelo nome, a mesma coluna mudaria em todos os esquemas que têm essa tabela.
+        if (nomeColuna is not null && string.IsNullOrWhiteSpace(nomeEsquema))
+        {
+            throw new ArgumentException("Informe o esquema da coluna selecionada.", nameof(nomeEsquema));
+        }
+
+        var scripts = await GerarScriptsAlteracaoCollationColunasAsync(nomeBanco, novaCollation, nomeTabela, nomeColuna, ct, nomeEsquema);
         var resultados = new List<ResultadoAlteracaoColunaDto>();
 
         foreach (var item in scripts)

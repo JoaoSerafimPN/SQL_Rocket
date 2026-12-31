@@ -7379,6 +7379,7 @@ public partial class Menu_Raiz : Form
             BackgroundColor = Color.White,
             BorderStyle = BorderStyle.FixedSingle
         };
+        gridDetalheColunas.Columns.Add(new DataGridViewTextBoxColumn { Name = "Esquema", HeaderText = "Esquema", Width = 80 });
         gridDetalheColunas.Columns.Add(new DataGridViewTextBoxColumn { Name = "Tabela", HeaderText = "Tabela", Width = 140 });
         gridDetalheColunas.Columns.Add(new DataGridViewTextBoxColumn { Name = "NomeDaColuna", HeaderText = "Coluna", Width = 130 });
         gridDetalheColunas.Columns.Add(new DataGridViewTextBoxColumn { Name = "TipoDeDado", HeaderText = "Tipo", Width = 90 });
@@ -7731,7 +7732,7 @@ public partial class Menu_Raiz : Form
                 var detalheColunas = await _moduloAdmin.ObterDetalheColunasAsync(banco);
                 foreach (var linha in detalheColunas)
                 {
-                    gridDetalheColunas.Rows.Add(linha.Tabela, linha.NomeDaColuna, linha.TipoDeDado, linha.CollationDaColuna);
+                    gridDetalheColunas.Rows.Add(linha.Esquema, linha.Tabela, linha.NomeDaColuna, linha.TipoDeDado, linha.CollationDaColuna);
                 }
 
             }
@@ -7845,10 +7846,11 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
+            var esquema = Convert.ToString(gridDetalheColunas.CurrentRow.Cells["Esquema"].Value);
             var tabela = Convert.ToString(gridDetalheColunas.CurrentRow.Cells["Tabela"].Value);
             var coluna = Convert.ToString(gridDetalheColunas.CurrentRow.Cells["NomeDaColuna"].Value);
             var tipo = Convert.ToString(gridDetalheColunas.CurrentRow.Cells["TipoDeDado"].Value);
-            if (string.IsNullOrWhiteSpace(tabela) || string.IsNullOrWhiteSpace(coluna))
+            if (string.IsNullOrWhiteSpace(esquema) || string.IsNullOrWhiteSpace(tabela) || string.IsNullOrWhiteSpace(coluna))
             {
                 MessageBox.Show(this, "Não foi possível identificar a tabela/coluna selecionada.", "SQL Rocket",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -7858,14 +7860,14 @@ public partial class Menu_Raiz : Form
             if (string.Equals(Convert.ToString(gridDetalheColunas.CurrentRow.Cells["CollationDaColuna"].Value), "N/A (Não-Texto)", StringComparison.Ordinal))
             {
                 MessageBox.Show(this,
-                    $"A coluna [{tabela}].[{coluna}] não é de tipo texto (tipo \"{tipo}\") e não tem collation para alterar.",
+                    $"A coluna [{esquema}].[{tabela}].[{coluna}] não é de tipo texto (tipo \"{tipo}\") e não tem collation para alterar.",
                     "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
             if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                 "Mudar a collation da coluna selecionada\n\n" +
-                $"Esta operação altera só a coluna [{tabela}].[{coluna}] do banco \"{banco}\" para a collation \"{novaCollation}\" " +
+                $"Esta operação altera só a coluna [{esquema}].[{tabela}].[{coluna}] do banco \"{banco}\" para a collation \"{novaCollation}\" " +
                 "(removendo e recriando automaticamente o(s) índice(s) que dependerem dela, se houver) — as demais " +
                 "colunas do banco NÃO são afetadas. Só a tabela dessa coluna fica bloqueada, durante toda a operação. " +
                 "Se algum índice não puder ser refeito, a coluna é recusada e nada muda.\n\n" +
@@ -7883,12 +7885,12 @@ public partial class Menu_Raiz : Form
             _operacoesDestrutivasEmAndamento++;
             lstStatus.Items.Clear();
             lstStatus.Items.Add("Summary");
-            lstStatus.Items.Add($"Alterando collation de [{tabela}].[{coluna}] para \"{novaCollation}\"...");
+            lstStatus.Items.Add($"Alterando collation de [{esquema}].[{tabela}].[{coluna}] para \"{novaCollation}\"...");
 
             List<ResultadoAlteracaoColunaDto> resultados;
             try
             {
-                resultados = await _moduloAdmin.AlterarCollationColunasAsync(banco, novaCollation, nomeTabela: tabela, nomeColuna: coluna,
+                resultados = await _moduloAdmin.AlterarCollationColunasAsync(banco, novaCollation, nomeTabela: tabela, nomeColuna: coluna, nomeEsquema: esquema,
                     mensagens: new Progress<string>(msg => lstStatus.Items.Add(msg)));
             }
             catch (Exception ex)
@@ -7905,9 +7907,9 @@ public partial class Menu_Raiz : Form
 
             if (resultados.Count == 0)
             {
-                lstStatus.Items.Add($"[{tabela}].[{coluna}] não foi encontrada como coluna de texto — nada foi alterado.");
+                lstStatus.Items.Add($"[{esquema}].[{tabela}].[{coluna}] não foi encontrada como coluna de texto — nada foi alterado.");
                 MessageBox.Show(this,
-                    $"Não foi encontrada a coluna [{tabela}].[{coluna}] como coluna de texto — nada foi alterado.",
+                    $"Não foi encontrada a coluna [{esquema}].[{tabela}].[{coluna}] como coluna de texto — nada foi alterado.",
                     "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 _ = AtualizarCollationAsync(limparStatus: false);
                 return;
@@ -7916,17 +7918,17 @@ public partial class Menu_Raiz : Form
             var sucesso = resultados.Count(r => r.Sucesso);
             var falha = resultados.Count(r => !r.Sucesso);
             lstStatus.Items.Add(sucesso > 0
-                ? $"Concluído: coluna [{tabela}].[{coluna}] alterada com sucesso."
-                : $"Concluído: coluna [{tabela}].[{coluna}] NÃO pôde ser alterada.");
+                ? $"Concluído: coluna [{esquema}].[{tabela}].[{coluna}] alterada com sucesso."
+                : $"Concluído: coluna [{esquema}].[{tabela}].[{coluna}] NÃO pôde ser alterada.");
 
             SalvarLogTxt(
-                $"CollationColuna_{banco}_{tabela}_{coluna}_{DateTime.Now:yyyyMMdd_HHmmss}.txt",
+                $"CollationColuna_{banco}_[{esquema}].[{tabela}].[{coluna}]_{DateTime.Now:yyyyMMdd_HHmmss}.txt",
                 MontarLogColunas("Alteração de collation da coluna selecionada", banco, novaCollation, resultados));
 
             MessageBox.Show(this,
                 falha == 0
-                    ? $"Coluna [{tabela}].[{coluna}] alterada com sucesso para \"{novaCollation}\"."
-                    : $"Não foi possível alterar a coluna [{tabela}].[{coluna}] (detalhes no log/Status).",
+                    ? $"Coluna [{esquema}].[{tabela}].[{coluna}] alterada com sucesso para \"{novaCollation}\"."
+                    : $"Não foi possível alterar a coluna [{esquema}].[{tabela}].[{coluna}] (detalhes no log/Status).",
                 "SQL Rocket", MessageBoxButtons.OK, falha == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Error);
 
             _ = AtualizarCollationAsync(limparStatus: false);

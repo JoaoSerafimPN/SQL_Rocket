@@ -14,6 +14,9 @@ namespace FerramentasDBA.Classes.Models;
 /// </summary>
 public sealed class DetalheColunaDto
 {
+    [DisplayName("Esquema")]
+    public string Esquema { get; set; } = string.Empty;
+
     [DisplayName("Tabela")]
     public string Tabela { get; set; } = string.Empty;
 

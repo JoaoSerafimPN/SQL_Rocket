@@ -1,3 +1,4 @@
+using FerramentasDBA.Classes.Infraestrutura;
 using FerramentasDBA.Classes.Modulos;
 using Xunit;
 
@@ -30,6 +31,19 @@ public class ModuloAdminTests
     public void SuportaCompressaoDeBackup_ReconheceAsEdicoesSemCompressao(string edicao, bool esperado)
     {
         Assert.Equal(esperado, Modulo_Admin.SuportaCompressaoDeBackup(edicao));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public async Task AlterarCollationColunas_ColunaSelecionadaSemEsquema_Recusa(string? esquema)
+    {
+        var conexao = new Conectar_SQL();
+        var admin = new Modulo_Admin(conexao, new Modulo_Indices(conexao));
+
+        // Recusa antes de tentar conectar (não há conexão configurada).
+        await Assert.ThrowsAsync<ArgumentException>(() => admin.AlterarCollationColunasAsync(
+            "Vendas", "Latin1_General_CI_AI", "Cliente", "Nome", nomeEsquema: esquema));
     }
 
     [Theory]
