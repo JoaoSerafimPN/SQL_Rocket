@@ -167,7 +167,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Dependência: nenhuma.
   - Aceite: testes para cada forma acima, para `USE` com `GO` e para dois `USE` no mesmo script; os testes atuais passam.
 
-- [ ] **8. `[sonnet]` Restore, shrink e collation digitados no editor viram comando crítico** *(depende da pergunta 2)*
+- [x] **8. `[sonnet]` Restore, shrink e collation digitados no editor viram comando crítico** *(depende da pergunta 2)*
   - Hoje o editor só considera críticos `UPDATE`/`DELETE` sem `WHERE`, `TRUNCATE`, `DROP` e `DROP COLUMN`. Um
     `RESTORE DATABASE` digitado ali roda sem pergunta nenhuma.
   - Acrescentar à regra `BP02`: `RESTORE DATABASE` e `RESTORE LOG`; `DBCC SHRINKFILE` e `DBCC SHRINKDATABASE`;

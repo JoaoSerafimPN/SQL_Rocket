@@ -389,6 +389,44 @@ public static class AnalisadorBoasPraticas
                 "Confirme que nada mais usa a coluna e que existe backup recente.",
                 BancoDe(LerNome(c, 2, out _)) ?? bancoEmUso);
         }
+
+        // RESTORE HEADERONLY, FILELISTONLY, LABELONLY e VERIFYONLY só leem o backup.
+        if (c.Tipo == "RESTORE" && c.Em(1).EhUmaDe("DATABASE", "LOG"))
+        {
+            Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
+                $"RESTORE {c.Em(1).Valor.ToUpperInvariant()} sobrescreve os dados do banco.",
+                "Confirme o servidor, o banco de destino e o arquivo de backup antes de executar.",
+                NomeDeBanco(c.Em(2)) ?? bancoEmUso);
+        }
+
+        if (c.Tipo == "DBCC" && c.Em(1).EhUmaDe("SHRINKFILE", "SHRINKDATABASE"))
+        {
+            // SHRINKDATABASE cita o banco; SHRINKFILE age no banco em uso.
+            var citado = c.Em(1).Eh("SHRINKDATABASE") ? NomeDeBanco(c.Em(3)) : null;
+            Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
+                $"DBCC {c.Em(1).Valor.ToUpperInvariant()} reduz os arquivos: fragmenta índices e pesa no servidor.",
+                "Só reduza se o espaço não for voltar a ser usado, e fora do horário de pico.",
+                citado ?? bancoEmUso);
+        }
+
+        if (c.Tipo == "ALTER" && c.Tem("COLLATE"))
+        {
+            if (c.Em(1).Eh("DATABASE"))
+            {
+                var citado = c.Em(2).Eh("CURRENT") ? null : NomeDeBanco(c.Em(2));
+                Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
+                    "ALTER DATABASE ... COLLATE muda a collation do banco.",
+                    "Confirme o banco, avise os usuários e tenha backup recente.",
+                    citado ?? bancoEmUso);
+            }
+            else if (c.Em(1).Eh("TABLE") && c.Posicao("ALTER", 1) is var alterar and > 0 && c.Em(alterar + 1).Eh("COLUMN"))
+            {
+                Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
+                    "ALTER COLUMN ... COLLATE muda a collation da coluna e pode bloquear a tabela.",
+                    "Confirme o banco, os índices que usam a coluna e se existe backup recente.",
+                    BancoDe(LerNome(c, 2, out _)) ?? bancoEmUso);
+            }
+        }
     }
 
     // Onde começa o nome do alvo de um UPDATE/DELETE, pulando TOP (n) e FROM.

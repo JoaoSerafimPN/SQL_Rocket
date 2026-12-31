@@ -154,6 +154,37 @@ public class ConsultaBoasPraticasTests
         Assert.Equal(new[] { "Vendas", "Estoque" }, BancosCriticos(sql));
     }
 
+    [Theory]
+    [InlineData("RESTORE DATABASE Vendas FROM DISK = 'v.bak' WITH REPLACE", "Vendas")]
+    [InlineData("RESTORE LOG [Vendas] FROM DISK = 'v.trn'", "Vendas")]
+    [InlineData("USE Vendas; DBCC SHRINKFILE (Vendas_log, 1)", "Vendas")]
+    [InlineData("DBCC SHRINKDATABASE (N'Vendas')", "Vendas")]
+    [InlineData("USE Vendas; DBCC SHRINKDATABASE (0)", "Vendas")]
+    [InlineData("ALTER DATABASE Vendas COLLATE Latin1_General_CI_AS", "Vendas")]
+    [InlineData("USE Vendas; ALTER DATABASE CURRENT COLLATE Latin1_General_CI_AS", "Vendas")]
+    [InlineData("ALTER TABLE Vendas.dbo.P ALTER COLUMN Nome varchar(10) COLLATE Latin1_General_CI_AS", "Vendas")]
+    public void Critico_RestoreShrinkECollation(string sql, string banco)
+    {
+        Assert.Equal(banco, Assert.Single(BancosCriticos(sql)));
+    }
+
+    [Theory]
+    [InlineData("RESTORE HEADERONLY FROM DISK = 'v.bak'")]
+    [InlineData("RESTORE FILELISTONLY FROM DISK = 'v.bak'")]
+    [InlineData("RESTORE LABELONLY FROM DISK = 'v.bak'")]
+    [InlineData("RESTORE VERIFYONLY FROM DISK = 'v.bak'")]
+    [InlineData("DBCC CHECKDB (N'Vendas')")]
+    [InlineData("DBCC SQLPERF (LOGSPACE)")]
+    [InlineData("ALTER DATABASE Vendas SET RECOVERY SIMPLE")]
+    [InlineData("ALTER TABLE dbo.P ALTER COLUMN Nome varchar(20)")]
+    [InlineData("ALTER TABLE dbo.P ADD Obs varchar(10) COLLATE Latin1_General_CI_AS")]
+    [InlineData("CREATE TABLE dbo.P (Nome varchar(10) COLLATE Latin1_General_CI_AS)")]
+    [InlineData("SELECT Id FROM dbo.P WHERE Nome COLLATE Latin1_General_CI_AS = 'a'")]
+    public void Critico_NaoAcusaParecidos(string sql)
+    {
+        Assert.False(TemCritico(sql));
+    }
+
     [Fact]
     public void Analisar_InformaALinhaEColocaOCriticoPrimeiro()
     {
