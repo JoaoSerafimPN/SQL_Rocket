@@ -465,7 +465,7 @@ public partial class Menu_Raiz : Form
 
                 case "consulta.editor":
                     lblTituloPagina.Text = "Consulta SQL";
-                    _telaConsulta ??= new TelaConsulta(_conectarSql, _moduloAdmin, _moduloPlanoExecucao, AbrirPlanoGraficoExterno);
+                    _telaConsulta ??= new TelaConsulta(_conectarSql, _moduloPlanoExecucao, AbrirPlanoGraficoExterno);
                     DefinirConteudo(_telaConsulta);
                     break;
 

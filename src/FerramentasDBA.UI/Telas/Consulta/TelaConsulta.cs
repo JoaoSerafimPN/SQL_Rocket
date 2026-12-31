@@ -11,18 +11,15 @@ namespace FerramentasDBA.UI.Telas.Consulta;
 internal sealed class TelaConsulta : UserControl
 {
     private readonly Conectar_SQL _conectar;
-    private readonly Modulo_Admin _moduloAdmin;
     private readonly Modulo_PlanoExecucao _moduloPlano;
     private readonly Action<string> _abrirPlanoExterno;
     private readonly TabControl _abas = new() { Dock = DockStyle.Fill };
-    private List<string>? _bancos;
     private int _numero;
     private bool _fechando;
 
-    public TelaConsulta(Conectar_SQL conectar, Modulo_Admin moduloAdmin, Modulo_PlanoExecucao moduloPlano, Action<string> abrirPlanoExterno)
+    public TelaConsulta(Conectar_SQL conectar, Modulo_PlanoExecucao moduloPlano, Action<string> abrirPlanoExterno)
     {
         _conectar = conectar;
-        _moduloAdmin = moduloAdmin;
         _moduloPlano = moduloPlano;
         _abrirPlanoExterno = abrirPlanoExterno;
         BackColor = Color.White;
@@ -93,6 +90,8 @@ internal sealed class TelaConsulta : UserControl
 
     private async Task NovaAbaAsync()
     {
+        // O que a aba anterior já listou serve de partida, caso a busca da nova falhe.
+        var bancos = (_abas.SelectedTab?.Tag as AbaConsulta)?.Bancos ?? Array.Empty<string>();
         var consulta = new AbaConsulta(_conectar, _moduloPlano, _abrirPlanoExterno) { Dock = DockStyle.Fill };
         var nome = $"Consulta {++_numero}";
         var pagina = new TabPage(nome) { Tag = consulta, BackColor = Color.White };
@@ -103,24 +102,7 @@ internal sealed class TelaConsulta : UserControl
         _abas.SelectedTab = pagina;
         consulta.Focar();
 
-        if (_bancos is null)
-        {
-            try
-            {
-                _bancos = await _moduloAdmin.ObterBancosDadosAsync();
-            }
-            catch (Exception)
-            {
-                // Sem permissão para listar os bancos: a aba ainda funciona no
-                // banco da conexão, que ela mesma acrescenta à lista. Se o
-                // problema for a conexão, o painel de objetos mostra o motivo.
-            }
-        }
-
-        if (!consulta.IsDisposed)
-        {
-            await consulta.IniciarAsync(_bancos ?? new List<string>());
-        }
+        await consulta.IniciarAsync(bancos);
     }
 
     private async Task FecharAbaAsync()

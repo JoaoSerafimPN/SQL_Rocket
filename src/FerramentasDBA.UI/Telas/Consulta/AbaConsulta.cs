@@ -74,6 +74,8 @@ internal sealed class AbaConsulta : UserControl
     private string _textoEstado = "Pronto.";
     private bool _preenchendoBancos;
     private bool _transacaoPerdida;
+    private bool _recarregandoBancos;
+    private bool _recarregarDeNovo;
     private bool _divisoesAjustadas;
     private int _linhaBase = 1;
 
@@ -123,6 +125,9 @@ internal sealed class AbaConsulta : UserControl
 
     public void Focar() => _editor.Focar();
 
+    /// <summary>Os nomes hoje na lista "Banco".</summary>
+    public IReadOnlyList<string> Bancos => _cmbBanco.Items.Cast<string>().ToList();
+
     public async Task IniciarAsync(IReadOnlyList<string> bancos)
     {
         _preenchendoBancos = true;
@@ -130,12 +135,117 @@ internal sealed class AbaConsulta : UserControl
         _cmbBanco.Items.AddRange(bancos.ToArray<object>());
         _preenchendoBancos = false;
 
+        await RecarregarBancosAsync();
+        if (IsDisposed)
+        {
+            return;
+        }
+
         await _objetos.CarregarAsync();
         if (!IsDisposed)
         {
             SelecionarBancoAtual();
             AtualizarEstado();
         }
+    }
+
+    /// <summary>
+    /// Busca de novo os bancos do servidor. Uma busca por vez: o pedido que
+    /// chega durante outra gera só mais uma ao fim.
+    /// </summary>
+    public async Task RecarregarBancosAsync()
+    {
+        if (_recarregandoBancos)
+        {
+            _recarregarDeNovo = true;
+            return;
+        }
+
+        _recarregandoBancos = true;
+        try
+        {
+            do
+            {
+                _recarregarDeNovo = false;
+                await BuscarBancosAsync();
+            }
+            while (_recarregarDeNovo && !IsDisposed);
+        }
+        finally
+        {
+            _recarregandoBancos = false;
+        }
+    }
+
+    private async Task BuscarBancosAsync()
+    {
+        try
+        {
+            var bancos = await _sessao.ListarBancosAsync(_ctsAba.Token);
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            // Só com a aba parada (nem executando, nem trocando de banco) o banco dela pode mudar.
+            var banco = _sessao.Banco;
+            if (_cmbBanco.Enabled && !Executando && await _sessao.BancoSumiuAsync(bancos, _ctsAba.Token) &&
+                !IsDisposed && _cmbBanco.Enabled && !Executando && _sessao.Banco == banco)
+            {
+                var tinhaTransacao = TemTransacaoAberta;
+                if (await _sessao.FicarSemBancoAsync() && !IsDisposed)
+                {
+                    _transacaoPerdida = tinhaTransacao;
+                    SelecionarBancoAtual();
+                    _ = _objetos.CarregarAsync();
+                }
+            }
+
+            if (!IsDisposed)
+            {
+                PreencherBancos(bancos);
+                AtualizarEstado();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed || _ctsAba.IsCancellationRequested)
+            {
+                return;
+            }
+
+            PastaDados.RegistrarErro($"Falha ao recarregar a lista de bancos: {ex}");
+            if (!Executando)
+            {
+                _textoEstado = "Não foi possível atualizar a lista de bancos; ela pode estar desatualizada.";
+                AtualizarEstado();
+            }
+        }
+    }
+
+    // Só troca os itens se a lista mudou: com o combo aberto, nada pisca à toa.
+    private void PreencherBancos(IReadOnlyList<string> bancos)
+    {
+        var novos = bancos.ToList();
+
+        // Sem VIEW ANY DATABASE o login não vê o próprio banco na lista.
+        if (_sessao.Banco.Length > 0 && !novos.Contains(_sessao.Banco, StringComparer.OrdinalIgnoreCase))
+        {
+            novos.Add(_sessao.Banco);
+        }
+
+        if (Bancos.SequenceEqual(novos))
+        {
+            return;
+        }
+
+        _preenchendoBancos = true;
+        _cmbBanco.BeginUpdate();
+        _cmbBanco.Items.Clear();
+        _cmbBanco.Items.AddRange(novos.ToArray<object>());
+        _cmbBanco.EndUpdate();
+        _preenchendoBancos = false;
+        SelecionarBancoAtual();
     }
 
     /// <summary>Pergunta o que for preciso antes de fechar. Devolve false se o usuário desistir.</summary>
@@ -296,6 +406,7 @@ internal sealed class AbaConsulta : UserControl
             _ctsExecucao?.Cancel();
         };
         _cmbBanco.SelectedIndexChanged += async (_, _) => await TrocarBancoAsync();
+        _cmbBanco.DropDown += async (_, _) => await RecarregarBancosAsync();
         _editor.CursorMudou += (_, _) => AtualizarEstado();
         _editor.TextoEditado += (_, _) =>
         {
@@ -570,6 +681,7 @@ internal sealed class AbaConsulta : UserControl
         try
         {
             await _sessao.TrocarBancoAsync(banco);
+            _transacaoPerdida = false;
             if (!IsDisposed)
             {
                 await _objetos.CarregarAsync();
