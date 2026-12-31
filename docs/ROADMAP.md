@@ -25,6 +25,8 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   digitar o nome do banco para confirmar.
 - [ ] **1.3 Versão 1.1.0:** atualizar os dois `.csproj`, `installer/Product.wxs`, a tela Sobre e
   o manual; gerar o instalador e publicar em Releases no GitHub.
+- [ ] **1.4 Comparador: ambiente do servidor de destino.** Marcar também o ambiente do servidor de
+  destino no Comparador e pedir o nome do banco antes de aplicar em Produção.
 
 ## Etapa 2 — Editor de consultas, segunda parte
 
