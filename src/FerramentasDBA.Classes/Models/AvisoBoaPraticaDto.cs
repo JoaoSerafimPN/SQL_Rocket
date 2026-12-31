@@ -18,10 +18,12 @@ public sealed class AvisoBoaPraticaDto
     public string Recomendacao { get; set; } = string.Empty;
 
     /// <summary>
-    /// Banco atingido, preenchido nos avisos críticos. Nulo = o banco da aba.
-    /// Vazio = não identificado (o comando usa variável ou número): em Produção não executa.
+    /// Bancos que o comando pode atingir, preenchidos nos avisos críticos: o
+    /// escrito no comando; senão, o da aba (nulo) e o de cada USE anterior.
+    /// Vazio ("") = não identificado (o comando usa variável ou número): em
+    /// Produção não executa.
     /// </summary>
-    public string? Banco { get; set; }
+    public IReadOnlyList<string?> Bancos { get; set; } = Array.Empty<string?>();
 
     public string DescricaoSeveridade => Severidade switch
     {

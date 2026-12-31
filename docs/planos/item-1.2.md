@@ -53,9 +53,10 @@ Em servidor com collation que diferencia maiúsculas, `Vendas` e `vendas` são b
 **D7. Sem saber o banco, em Produção a ação é recusada.** Na Limpeza de Arquivos o campo de banco pode ficar vazio,
 e hoje a pergunta diz só "banco padrão da conexão". Em Produção será preciso escolher o banco.
 
-**D8. No editor, o nome pedido é o do banco que o comando atinge, não o da aba.**
-Em `USE Vendas; DELETE FROM dbo.Pedido`, com a aba em `Teste`, pedir "Teste" daria falsa segurança. O analisador passa
-a informar o banco de cada comando crítico. Se houver mais de um banco, cada nome é pedido.
+**D8. No editor, são pedidos os nomes de todos os bancos que o comando pode atingir** (revista na R4, aprovada pelo João).
+Com o banco escrito no comando (`Vendas.dbo.Pedido`), só ele. Senão, o da aba e o de cada `USE` anterior, sem repetir
+nomes iguais: um `USE` pode não ser executado. Em `USE Vendas; DELETE FROM dbo.Pedido`, com a aba em `Teste`, são pedidos
+"Teste" e "Vendas"; com a aba já em `Vendas`, um só.
 
 **D9. O "Não" passa a ser o botão padrão nos pontos alterados, em todos os ambientes.** Hoje, no restore, no shrink e na
 exclusão em lote, um Enter distraído confirma.
@@ -181,12 +182,13 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
 - [x] **9. `[sonnet]` Confirmação no editor de consultas**
   - Em `AbaConsulta.PodeExecutar`, trocar o `MessageBox` de "comando perigoso" por `ConfirmacaoDestrutiva.Confirmar`. Guardar o
     `Conectar_SQL` recebido no construtor para ler a configuração.
-  - Em Produção, chamar uma vez para cada banco distinto entre os críticos (`aviso.Banco ?? _sessao.Banco`), listando só os
-    comandos daquele banco. Se um for cancelado, nada roda. Nos outros ambientes, uma pergunta só, como hoje.
+  - Em Produção, chamar uma vez para cada banco distinto entre os críticos (`AnalisadorBoasPraticas.AgruparPorBanco`, ver R4),
+    listando só os comandos daquele banco. Se um for cancelado, nada roda. Nos outros ambientes, uma pergunta só, como hoje.
   - Somar `_linhaBase - 1` às linhas mostradas: hoje, com um trecho selecionado, a pergunta cita a linha errada.
   - Arquivos: `src/FerramentasDBA.UI/Telas/Consulta/AbaConsulta.cs`.
   - Dependência: 3 e 7.
-  - Aceite: em Produção, `USE X; DELETE FROM dbo.T` pede "X"; "Plano estimado" e script sem crítico não perguntam nada.
+  - Aceite: em Produção, `USE X; DELETE FROM dbo.T` pede o nome do banco da aba e "X" (um só se forem iguais); "Plano
+    estimado" e script sem crítico não perguntam nada.
 
 - [ ] **10. `[haiku]` Documentação e roteiro**
   - Em `docs/DOCUMENTACAO_TECNICA.md`: §7.1 (ambiente obrigatório no login), §7.2 (faixa), §8 (como a confirmação funciona em
@@ -216,7 +218,8 @@ que possa ser perdido.
 8. Exclua em lote por data e por ID numa tabela de teste: pede o nome do banco.
 9. Restore sobre um banco de teste e as três ações de collation: pedem o nome do banco.
 10. Consulta SQL: `DELETE FROM dbo.TabelaDeTeste` pede o nome do banco da aba.
-11. Consulta SQL, com a aba em outro banco: `USE BancoDeTeste; DELETE FROM dbo.TabelaDeTeste` pede "BancoDeTeste".
+11. Consulta SQL, com a aba em outro banco: `USE BancoDeTeste; DELETE FROM dbo.TabelaDeTeste` pede o nome do banco da
+    aba e depois "BancoDeTeste". Cancele em qualquer um dos dois: nada roda. Com a aba já em `BancoDeTeste`, pede uma vez.
 12. Conecte em "Homologação": sem faixa, e as mesmas ações perguntam Sim/Não, com "Não" selecionado.
 
 ## 6. Perguntas em aberto
@@ -316,7 +319,7 @@ Obrigatórias. As quatro mexem no mesmo arquivo: uma por vez, nesta ordem.
   - Em `PodeExecutar`, em Produção, avisar "Escreva o nome do banco no comando" com a linha, e não executar.
   - Arquivos: os mesmos, mais `Models/AvisoBoaPraticaDto.cs` e `Telas/Consulta/AbaConsulta.cs`. Dependência: R2.
   - Aceite: testes para os dois comandos e para `SHRINKDATABASE (0)`, que continua no banco em uso. Fora de Produção, Sim/Não.
-- [ ] **R4. `[sonnet]` Pedir o banco da aba e o de cada `USE` anterior** (G4) *(só com o sim do João)*
+- [x] **R4. `[sonnet]` Pedir o banco da aba e o de cada `USE` anterior** (G4) *(aprovada pelo João)*
   - Trocar `Banco` por uma lista: um item quando o comando escreve o banco; senão, o da aba e o de cada `USE` anterior, sem repetir.
   - Em `PodeExecutar`, pedir cada nome distinto. Quando houver `USE`, explicar na pergunta: "Se o USE falhar, o comando roda neste
     banco". Atualizar os testes, a D8, o aceite da tarefa 9 e o passo 11.

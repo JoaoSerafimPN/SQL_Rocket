@@ -458,7 +458,7 @@ internal sealed class AbaConsulta : UserControl
         // Em Produção, uma confirmação por banco atingido; nos outros ambientes,
         // uma pergunta só. Basta cancelar uma para nada rodar.
         var configuracao = _conectar.ConfiguracaoAtual;
-        if (configuracao?.EhProducao == true && criticos.FirstOrDefault(a => a.Banco is { Length: 0 }) is { } semBanco)
+        if (configuracao?.EhProducao == true && criticos.FirstOrDefault(a => a.Bancos.Contains(string.Empty)) is { } semBanco)
         {
             _abasResultado.SelectedTab = _abaPraticas;
             MessageBox.Show(FindForm(),
@@ -469,20 +469,24 @@ internal sealed class AbaConsulta : UserControl
             return false;
         }
 
-        var porBanco = criticos
-            .GroupBy(a => configuracao?.EhProducao == true ? a.Banco ?? _sessao.Banco : _sessao.Banco, StringComparer.Ordinal);
-        foreach (var grupo in porBanco)
+        var porBanco = configuracao?.EhProducao == true
+            ? AnalisadorBoasPraticas.AgruparPorBanco(criticos, _sessao.Banco)
+            : new() { (_sessao.Banco, criticos) };
+        foreach (var (banco, doBanco) in porBanco)
         {
+            // Banco escrito no comando vem sozinho na lista; mais de um é por causa de USE.
+            var temUse = banco == _sessao.Banco && doBanco.Any(a => a.Bancos.Count > 1);
             var mensagem =
                 (configuracao?.EhProducao == true ? string.Empty : $"Servidor: {_sessao.Servidor}\nBanco: {_sessao.Banco}\n\n") +
-                string.Join("\n", grupo.Take(8).Select(a => $"Linha {a.Linha + _linhaBase - 1}: {a.Problema}")) +
-                (grupo.Count() > 8 ? $"\n... e mais {grupo.Count() - 8}." : string.Empty) +
+                string.Join("\n", doBanco.Take(8).Select(a => $"Linha {a.Linha + _linhaBase - 1}: {a.Problema}")) +
+                (doBanco.Count > 8 ? $"\n... e mais {doBanco.Count - 8}." : string.Empty) +
+                (temUse ? "\n\nSe o USE falhar, o comando roda neste banco." : string.Empty) +
                 (_chkTransacao.Checked
                     ? "\n\nVai rodar em transação: você poderá desfazer depois."
                     : "\n\nSem transação, isso NÃO poderá ser desfeito.") +
                 "\n\nExecutar mesmo assim?";
 
-            if (!ConfirmacaoDestrutiva.Confirmar(FindForm(), configuracao, grupo.Key, mensagem, "SQL Rocket — comando perigoso"))
+            if (!ConfirmacaoDestrutiva.Confirmar(FindForm(), configuracao, banco, mensagem, "SQL Rocket — comando perigoso"))
             {
                 _abasResultado.SelectedTab = _abaPraticas;
                 return false;

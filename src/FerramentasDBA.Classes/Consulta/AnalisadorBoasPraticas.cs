@@ -64,15 +64,16 @@ public static class AnalisadorBoasPraticas
         var avisos = new List<AvisoBoaPraticaDto>();
         var (comandos, ctes) = LerComandos(script);
 
-        string? bancoEmUso = null;
+        // Bancos de todos os USE até aqui, sem repetir.
+        var usados = new List<string>();
         foreach (var comando in comandos)
         {
-            if (comando.Tipo == "USE")
+            if (comando.Tipo == "USE" && NomeDeBanco(comando.Em(1)) is { } usado && !usados.Contains(usado))
             {
-                bancoEmUso = NomeDeBanco(comando.Em(1)) ?? bancoEmUso;
+                usados.Add(usado);
             }
 
-            VerificarDestrutivos(comando, bancoEmUso, avisos);
+            VerificarDestrutivos(comando, usados, avisos);
             VerificarSelect(comando, avisos);
             VerificarFiltros(comando, avisos);
             VerificarTabelas(comando, ctes, avisos);
@@ -133,6 +134,18 @@ public static class AnalisadorBoasPraticas
                LeitorTSql.LerTokens(lote).Count(t => t.Eh(";")) <= 1 &&
                comandos.Where(c => c.Tipo == "SELECT").Skip(1).All(c => c.SegueUniao);
     }
+
+    /// <summary>
+    /// Os bancos cujo nome deve ser digitado em Produção, um por nome, cada um
+    /// com os comandos que podem atingi-lo.
+    /// </summary>
+    public static List<(string Banco, List<AvisoBoaPraticaDto> Avisos)> AgruparPorBanco(
+        IEnumerable<AvisoBoaPraticaDto> criticos, string bancoDaAba) =>
+        criticos.SelectMany(a => a.Bancos.Select(b => b ?? bancoDaAba).Distinct(StringComparer.Ordinal),
+                (aviso, banco) => (banco, aviso))
+            .GroupBy(x => x.banco, x => x.aviso, StringComparer.Ordinal)
+            .Select(g => (g.Key, g.ToList()))
+            .ToList();
 
     // ----------------------------------------------------------------
     // Leitura da estrutura
@@ -369,11 +382,15 @@ public static class AnalisadorBoasPraticas
     // Regras
     // ----------------------------------------------------------------
 
-    // O banco de cada aviso é o escrito no nome; senão, o do último USE; senão
-    // nulo (o da aba). Limite: em "UPDATE p ... FROM Vendas.dbo.Pedido p" o alvo
-    // é um apelido, e vale o banco da aba.
-    private static void VerificarDestrutivos(Comando c, string? bancoEmUso, List<AvisoBoaPraticaDto> avisos)
+    // O banco de cada aviso é o escrito no nome; senão, o da aba (nulo) e o de
+    // cada USE anterior: um USE pode não ser executado (dentro de um IF, por
+    // exemplo). Limite: em "UPDATE p ... FROM Vendas.dbo.Pedido p" o alvo é um
+    // apelido, e vale o banco da aba.
+    private static void VerificarDestrutivos(Comando c, List<string> usados, List<AvisoBoaPraticaDto> avisos)
     {
+        IReadOnlyList<string?> Atingidos(string? escrito) =>
+            escrito is null ? usados.Prepend<string?>(null).ToList() : new[] { escrito };
+
         if (c.Tipo is "UPDATE" or "DELETE" && !c.Tem("WHERE") && !c.Em(1).Eh("STATISTICS"))
         {
             var alvo = c.Em(1).Eh("FROM") ? c.Em(2) : c.Em(1);
@@ -382,7 +399,7 @@ public static class AnalisadorBoasPraticas
                 Adicionar(avisos, "BP01", SeveridadeBoaPratica.Critico, c.Linha,
                     $"{c.Tipo} sem WHERE: afeta todas as linhas da tabela.",
                     "Inclua o WHERE. Se a intenção é mesmo a tabela inteira, execute dentro de uma transação e confira a quantidade de linhas antes do COMMIT.",
-                    BancoDe(LerNome(c, PosicaoDoAlvo(c), out _)) ?? bancoEmUso);
+                    Atingidos(BancoDe(LerNome(c, PosicaoDoAlvo(c), out _))));
             }
         }
 
@@ -391,7 +408,7 @@ public static class AnalisadorBoasPraticas
             Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
                 "TRUNCATE TABLE apaga todas as linhas da tabela.",
                 "Confirme o banco conectado e se existe backup recente antes de executar.",
-                BancoDe(LerNome(c, 2, out _)) ?? bancoEmUso);
+                Atingidos(BancoDe(LerNome(c, 2, out _))));
         }
 
         if (c.Tipo == "DROP")
@@ -404,12 +421,12 @@ public static class AnalisadorBoasPraticas
 
             // Objetos de bancos diferentes no mesmo DROP: um aviso para cada banco.
             // Só de temporárias, a lista vem vazia e não há aviso.
-            foreach (var banco in BancosDoDrop(c, i).Select(b => b ?? bancoEmUso).Distinct())
+            foreach (var banco in BancosDoDrop(c, i).Distinct())
             {
                 Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
                     $"DROP {c.Em(1).Valor.ToUpperInvariant()} remove o objeto definitivamente.",
                     "Guarde o script de criação do objeto e confirme o banco conectado antes de executar.",
-                    banco);
+                    Atingidos(banco));
             }
         }
 
@@ -418,7 +435,7 @@ public static class AnalisadorBoasPraticas
             Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Em(drop).Linha,
                 "DROP COLUMN apaga a coluna e todos os dados dela.",
                 "Confirme que nada mais usa a coluna e que existe backup recente.",
-                BancoDe(LerNome(c, 2, out _)) ?? bancoEmUso);
+                Atingidos(BancoDe(LerNome(c, 2, out _))));
         }
 
         // RESTORE HEADERONLY, FILELISTONLY, LABELONLY e VERIFYONLY só leem o backup.
@@ -427,7 +444,7 @@ public static class AnalisadorBoasPraticas
             Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
                 $"RESTORE {c.Em(1).Valor.ToUpperInvariant()} sobrescreve os dados do banco.",
                 "Confirme o servidor, o banco de destino e o arquivo de backup antes de executar.",
-                c.Em(2).Tipo == TipoTokenSql.Variavel ? string.Empty : NomeDeBanco(c.Em(2)) ?? bancoEmUso);
+                Atingidos(c.Em(2).Tipo == TipoTokenSql.Variavel ? string.Empty : NomeDeBanco(c.Em(2))));
         }
 
         if (c.Tipo == "DBCC" && c.Em(1).EhUmaDe("SHRINKFILE", "SHRINKDATABASE"))
@@ -437,11 +454,11 @@ public static class AnalisadorBoasPraticas
             var citado = !c.Em(1).Eh("SHRINKDATABASE") ? null
                 : c.Em(3).Tipo == TipoTokenSql.Variavel || (c.Em(3).Tipo == TipoTokenSql.Numero && c.Em(3).Valor != "0")
                     ? string.Empty
-                    : NomeDeBanco(c.Em(3));
+                    : c.Em(3).Valor == "0" ? null : NomeDeBanco(c.Em(3));
             Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
                 $"DBCC {c.Em(1).Valor.ToUpperInvariant()} reduz os arquivos: fragmenta índices e pesa no servidor.",
                 "Só reduza se o espaço não for voltar a ser usado, e fora do horário de pico.",
-                citado ?? bancoEmUso);
+                Atingidos(citado));
         }
 
         if (c.Tipo == "ALTER" && c.Tem("COLLATE"))
@@ -452,14 +469,14 @@ public static class AnalisadorBoasPraticas
                 Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
                     "ALTER DATABASE ... COLLATE muda a collation do banco.",
                     "Confirme o banco, avise os usuários e tenha backup recente.",
-                    citado ?? bancoEmUso);
+                    Atingidos(citado));
             }
             else if (c.Em(1).Eh("TABLE") && c.Posicao("ALTER", 1) is var alterar and > 0 && c.Em(alterar + 1).Eh("COLUMN"))
             {
                 Adicionar(avisos, "BP02", SeveridadeBoaPratica.Critico, c.Linha,
                     "ALTER COLUMN ... COLLATE muda a collation da coluna e pode bloquear a tabela.",
                     "Confirme o banco, os índices que usam a coluna e se existe backup recente.",
-                    BancoDe(LerNome(c, 2, out _)) ?? bancoEmUso);
+                    Atingidos(BancoDe(LerNome(c, 2, out _))));
             }
         }
     }
@@ -846,10 +863,10 @@ public static class AnalisadorBoasPraticas
         nome.Length >= 2 && nome[0] is '[' or '"' ? nome[1..^1] : nome;
 
     private static void Adicionar(List<AvisoBoaPraticaDto> avisos, string codigo, SeveridadeBoaPratica severidade,
-        int linha, string problema, string recomendacao, string? banco = null) =>
+        int linha, string problema, string recomendacao, IReadOnlyList<string?>? bancos = null) =>
         avisos.Add(new AvisoBoaPraticaDto
         {
             Codigo = codigo, Severidade = severidade, Linha = linha, Problema = problema, Recomendacao = recomendacao,
-            Banco = banco
+            Bancos = bancos ?? Array.Empty<string?>()
         });
 }

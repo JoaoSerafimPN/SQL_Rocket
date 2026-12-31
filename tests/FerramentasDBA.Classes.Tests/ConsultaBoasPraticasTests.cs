@@ -136,11 +136,14 @@ public class ConsultaBoasPraticasTests
         Assert.Empty(Codigos(sql));
     }
 
-    private static List<string?> BancosCriticos(string sql) =>
+    private static List<AvisoBoaPraticaDto> Criticos(string sql) =>
         AnalisadorBoasPraticas.Analisar(sql)
             .Where(a => a.Severidade == SeveridadeBoaPratica.Critico)
-            .Select(a => a.Banco)
             .ToList();
+
+    // Os bancos de cada aviso crítico, separados por vírgula; "(aba)" é o da aba.
+    private static List<string> BancosCriticos(string sql) =>
+        Criticos(sql).Select(a => string.Join(",", a.Bancos.Select(b => b ?? "(aba)"))).ToList();
 
     [Theory]
     [InlineData("DELETE FROM Vendas.dbo.Pedido", "Vendas")]
@@ -153,10 +156,6 @@ public class ConsultaBoasPraticasTests
     [InlineData("DROP INDEX IX ON Vendas.dbo.Pedido", "Vendas")]
     [InlineData("DROP DATABASE [Vendas]", "Vendas")]
     [InlineData("ALTER TABLE Vendas.dbo.Pedido DROP COLUMN Valor", "Vendas")]
-    [InlineData("USE Vendas; DELETE FROM dbo.Pedido", "Vendas")]
-    [InlineData("USE [Vendas]\nGO\nTRUNCATE TABLE dbo.Pedido", "Vendas")]
-    [InlineData("USE Teste; USE Vendas; DELETE FROM dbo.Pedido", "Vendas")]
-    [InlineData("USE Vendas; DELETE FROM dbo.Pedido; USE Teste", "Vendas")]
     [InlineData("USE Teste; DELETE FROM Vendas.dbo.Pedido", "Vendas")]
     public void Critico_InformaOBancoAtingido(string sql, string banco)
     {
@@ -171,7 +170,36 @@ public class ConsultaBoasPraticasTests
     [InlineData("UPDATE p SET V = 0 FROM Vendas.dbo.Pedido p")]
     public void Critico_SemBancoNoComando_FicaODaAba(string sql)
     {
-        Assert.Null(Assert.Single(BancosCriticos(sql)));
+        Assert.Equal("(aba)", Assert.Single(BancosCriticos(sql)));
+    }
+
+    [Theory]
+    [InlineData("USE Vendas; DELETE FROM dbo.Pedido", "(aba),Vendas")]
+    [InlineData("USE [Vendas]\nGO\nTRUNCATE TABLE dbo.Pedido", "(aba),Vendas")]
+    [InlineData("USE A\nGO\nUSE B\nGO\nDELETE FROM dbo.T", "(aba),A,B")]
+    [InlineData("USE Teste; USE Vendas; DELETE FROM dbo.Pedido", "(aba),Teste,Vendas")]
+    [InlineData("USE A; USE [A]; DELETE FROM dbo.T", "(aba),A")]
+    [InlineData("USE Vendas; DELETE FROM dbo.Pedido; USE Teste", "(aba),Vendas")]
+    [InlineData("USE Vendas; DBCC SHRINKFILE (Vendas_log, 1)", "(aba),Vendas")]
+    [InlineData("USE Vendas; DBCC SHRINKDATABASE (0)", "(aba),Vendas")]
+    [InlineData("USE Vendas; ALTER DATABASE CURRENT COLLATE Latin1_General_CI_AS", "(aba),Vendas")]
+    [InlineData("USE Vendas; DROP TABLE dbo.A", "(aba),Vendas")]
+    public void Critico_ComUse_InformaODaAbaEOdeCadaUse(string sql, string bancos)
+    {
+        Assert.Equal(bancos, Assert.Single(BancosCriticos(sql)));
+    }
+
+    [Theory]
+    [InlineData("USE Vendas; DELETE FROM dbo.T", "Teste", "Teste,Vendas")]
+    [InlineData("USE Vendas; DELETE FROM dbo.T", "Vendas", "Vendas")]
+    [InlineData("USE Vendas; DELETE FROM dbo.T", "vendas", "vendas,Vendas")]
+    [InlineData("USE A\nGO\nDELETE FROM dbo.T\nGO\nUSE B\nGO\nTRUNCATE TABLE dbo.T", "A", "A,B")]
+    [InlineData("USE Teste; DELETE FROM Vendas.dbo.T", "Master", "Vendas")]
+    public void AgruparPorBanco_UmaPerguntaPorNome(string sql, string bancoDaAba, string esperado)
+    {
+        var grupos = AnalisadorBoasPraticas.AgruparPorBanco(Criticos(sql), bancoDaAba);
+
+        Assert.Equal(esperado, string.Join(",", grupos.Select(g => g.Banco)));
     }
 
     [Theory]
@@ -189,7 +217,7 @@ public class ConsultaBoasPraticasTests
     [InlineData("DROP TABLE IF EXISTS #a, #b, dbo.Pedido")]
     public void Drop_TemporariaJuntoComComum_UmAviso(string sql)
     {
-        Assert.Null(Assert.Single(BancosCriticos(sql)));
+        Assert.Equal("(aba)", Assert.Single(BancosCriticos(sql)));
     }
 
     [Fact]
@@ -201,11 +229,8 @@ public class ConsultaBoasPraticasTests
     [Theory]
     [InlineData("RESTORE DATABASE Vendas FROM DISK = 'v.bak' WITH REPLACE", "Vendas")]
     [InlineData("RESTORE LOG [Vendas] FROM DISK = 'v.trn'", "Vendas")]
-    [InlineData("USE Vendas; DBCC SHRINKFILE (Vendas_log, 1)", "Vendas")]
     [InlineData("DBCC SHRINKDATABASE (N'Vendas')", "Vendas")]
-    [InlineData("USE Vendas; DBCC SHRINKDATABASE (0)", "Vendas")]
     [InlineData("ALTER DATABASE Vendas COLLATE Latin1_General_CI_AS", "Vendas")]
-    [InlineData("USE Vendas; ALTER DATABASE CURRENT COLLATE Latin1_General_CI_AS", "Vendas")]
     [InlineData("ALTER TABLE Vendas.dbo.P ALTER COLUMN Nome varchar(10) COLLATE Latin1_General_CI_AS", "Vendas")]
     public void Critico_RestoreShrinkECollation(string sql, string banco)
     {
@@ -226,7 +251,7 @@ public class ConsultaBoasPraticasTests
     [Fact]
     public void Critico_ShrinkDoBancoZero_FicaNoBancoEmUso()
     {
-        Assert.Null(Assert.Single(BancosCriticos("DBCC SHRINKDATABASE (0)")));
+        Assert.Equal("(aba)", Assert.Single(BancosCriticos("DBCC SHRINKDATABASE (0)")));
     }
 
     [Theory]
