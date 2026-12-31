@@ -39,6 +39,7 @@ src/
 │   │   ├── Modulo_Manutencao.cs
 │   │   ├── Modulo_PlanoExecucao.cs
 │   │   └── Modulo_Profiler.cs
+│   ├── Consulta/                  — editor de consultas: leitura de T-SQL, boas práticas, execução (ver §8.4)
 │   ├── Models/                    — DTOs de retorno (um por consulta/tela)
 │   └── Scripts/                   — .sql embutidos como EmbeddedResource (hoje vazio, ver §5)
 └── FerramentasDBA.UI/              (net8.0-windows — Windows Forms)
@@ -48,6 +49,7 @@ src/
     │   ├── SidebarNav.cs             — menu lateral (accordion)
     │   ├── GraficoFaixa.cs           — "strip chart" do Active Monitor
     │   └── PlanoExecucaoDiagrama.cs  — diagrama do plano de execução
+    ├── Telas/                     — uma pasta por tela nova (Consulta/)
     └── Forms/
         ├── Login_SQL.cs / .Designer.cs   — tela de conexão
         └── Menu_Raiz.cs / .Designer.cs   — janela principal (menu + todas as telas)
@@ -243,11 +245,8 @@ ao criar uma página nova que abra um Timer ou uma sessão de longa duração no
 
 ## 8.1 Revisão de código pós-v1.0
 
-Uma revisão completa do código depois da entrada em produção levantou 39 pontos de melhoria
-(`docs/MELHORIAS_SUGERIDAS.md`). Os **19 itens CRÍTICO e ALTO já foram corrigidos** — o que
-mudou em cada um, e o roteiro de teste correspondente, está em
-`docs/CORRECOES_APLICADAS.md`. Os itens MÉDIO e BAIXO continuam em aberto e estão
-priorizados no final daquele relatório.
+Uma revisão completa do código depois da entrada em produção levantou 39 pontos de melhoria,
+quase todos já corrigidos. Os que ficaram para depois estão em `docs/ROADMAP.md` (etapa 4).
 
 Mudanças dessa rodada que valem conhecer antes de mexer no código:
 
@@ -274,8 +273,9 @@ Mudanças dessa rodada que valem conhecer antes de mexer no código:
 - **`tests/FerramentasDBA.Classes.Tests`** (xUnit, `net8.0`) cobre a lógica pura e offline:
   `IdentificadorSql`, o leitor de `.sqlplan` (incluindo a guarda de profundidade), o leitor
   de deadlock, o filtro e a DDL do Profiler, a regra de compressão de backup e os tipos de
-  chave aceitos na limpeza. Nada que precise de SQL Server entra ali — o que precisa de
-  servidor continua sendo verificado à mão (ver `docs/CORRECOES_APLICADAS.md`).
+  chave aceitos na limpeza e a parte de texto do editor de consultas (lotes, boas práticas,
+  CSV). Nada que precise de SQL Server entra ali — o que precisa de
+  servidor continua sendo verificado à mão (ver o roteiro de teste em `docs/ROADMAP.md`).
 - Rodar localmente: `dotnet test`.
 
 ## 8.3 Conexões salvas e autenticação
@@ -291,6 +291,28 @@ Mudanças dessa rodada que valem conhecer antes de mexer no código:
   vão nulos — a identidade vem da sessão do Windows (`IntegratedSecurity`).
 - O pacote `System.Security.Cryptography.ProtectedData` foi adicionado a
   `FerramentasDBA.Classes` por causa do DPAPI (no .NET moderno ele não faz parte da BCL).
+
+## 8.4 Editor de consultas
+
+Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
+
+- **`SessaoConsulta`** é a conexão de uma aba. Ao contrário dos módulos, ela fica **aberta**
+  entre as execuções, para `#temporárias`, `SET`, `USE` e transações continuarem valendo. Não usa
+  pool: ao fechar a aba a sessão termina no servidor, que desfaz qualquer transação esquecida.
+  O painel de objetos usa outra conexão, para não esperar a consulta em andamento.
+- **Erros:** `FireInfoMessageEventOnUserErrors` faz os erros comuns chegarem como mensagem, e o
+  script continua no lote seguinte, como no SSMS. Só falha grave ou tempo esgotado interrompe tudo.
+- **Limite de linhas:** o restante só é cancelado quando o lote é um único `SELECT`
+  (`EhApenasUmSelect`). Com mais comandos, as linhas excedentes são lidas e descartadas, porque
+  cancelar impediria os comandos seguintes de rodar.
+- **`LeitorTSql`** separa tokens e lotes (`GO`); **`AnalisadorBoasPraticas`** aplica as regras
+  `BP01` a `BP18`. A análise é só do texto: não vê dentro de SQL dinâmico nem de procedures. Os
+  avisos críticos pedem confirmação, e "Somente leitura" recusa o script, mas nenhum dos dois é
+  barreira de segurança. Quem protege os dados é a permissão do login.
+- Regra nova: acrescente em `AnalisadorBoasPraticas` e cubra em `ConsultaBoasPraticasTests` um
+  caso que acusa e um parecido que **não** deve acusar.
+- **`TelaConsulta`** é a única tela que o `Menu_Raiz` guarda e reaproveita, para o texto não se
+  perder ao navegar.
 
 ## 9. Limitações conhecidas
 

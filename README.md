@@ -14,6 +14,9 @@ plano de execução, Profiler via Extended Events).
 
 ## Funcionalidades
 
+- **Consulta SQL** — editor de T-SQL com várias abas, painel de objetos do banco, plano de
+  execução, exportação para CSV e análise de boas práticas antes de executar (UPDATE/DELETE
+  sem WHERE, SELECT *, NOLOCK, filtros que não usam índice e outros).
 - **Informações** — SQL (versão/edição/collation/instância) e Servidor (nome, IP,
   memória, processador, discos, versão do Windows, domínio).
 - **Índice** — Fragmentação (rebuild/reorganize individual ou em lote por limiar,

@@ -56,7 +56,6 @@ Os instaladores finais ficam em `installer\output\SQLRocket-Setup.msi` e
 | Arquivo | O que é |
 |---|---|
 | `Product.wxs` | Definição do instalador `.msi` (pasta de instalação, atalho, ícone, versão) |
-| `Bundle.wxs` | Tentativa alternativa de empacotar o `.msi` num `.exe` via WiX Burn — **não usada por padrão** (ver "Solução de problemas" abaixo); mantida como referência caso o WIX0144 seja resolvido no futuro |
 | `build-installer.ps1` | Script que publica o app e compila o `.msi` e o `.exe` |
 | `SQLRocket-Setup.sed` | **Opcional** — só existe se você gerou manualmente pelo assistente do IExpress (ver abaixo); se existir, o script usa este arquivo em vez de gerar um automaticamente |
 | `publish\` | Saída do `dotnet publish` (gerada pelo script — não versionada) |
@@ -140,14 +139,12 @@ e usa ele automaticamente para regenerar o `.exe`, sem passar pelo assistente de
   anterior "vazia" do `.msi`, desinstale-a primeiro (Configurações →
   Aplicativos → SQL Rocket → Desinstalar) antes de instalar a nova.
 - **`WIX0144: The extension 'WixToolset.Bal.wixext' could not be found`** — esse era o
-  erro da primeira abordagem para o `.exe` (empacotar via bootstrapper "Burn" do WiX,
-  arquivo `Bundle.wxs`). Em um teste real, o `wix extension add` reportava sucesso mas o
+  erro da primeira abordagem para o `.exe` (empacotar via bootstrapper "Burn" do
+  WiX). Em um teste real, o `wix extension add` reportava sucesso mas o
   arquivo `.dll` da extensão não aparecia no caminho esperado — não consegui reproduzir
   nem diagnosticar mais a fundo sem uma máquina Windows para testar. Por isso o `.exe`
   passou a ser gerado por um caminho totalmente diferente e mais simples (IExpress, sem
-  depender de nenhuma extensão do WiX) — ver a seção acima. Se quiser insistir na
-  abordagem via `Bundle.wxs` mesmo assim, `installer\README.md` e o próprio arquivo
-  continuam no repositório como ponto de partida.
+  depender de nenhuma extensão do WiX) — ver a seção acima.
 - **`Token 'algumapalavra' inesperado na expressão ou instrução` /
   `ParserError` numa linha que parece normal** — o `.ps1` perdeu o BOM
   (marca de codificação UTF-8) no caminho até sua máquina (ex.: copiar/colar

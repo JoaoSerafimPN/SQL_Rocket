@@ -23,10 +23,13 @@ Observação: este arquivo é orientação, não trava. Se a sessão for iniciad
   - `src/FerramentasDBA.Classes` (net8.0): regra de negócio e acesso ao SQL Server. **Nunca** pode referenciar `System.Windows.Forms` nem nada de UI.
   - `src/FerramentasDBA.UI` (net8.0-windows, WinForms): telas. Nenhuma query T-SQL ou regra de negócio aqui.
   - `tests/FerramentasDBA.Classes.Tests` (xUnit): testes da camada de negócio.
-- Recursos embutidos no assembly são lidos pelo nome: as imagens de `src/FerramentasDBA.UI/Assets` (ex.: `RecursosVisuais` carrega `"Logo.png"`) e os `.sql` de `src/FerramentasDBA.Classes/Scripts`. Renomear um desses arquivos exige atualizar o código que o referencia, senão quebra em tempo de execução, não na compilação.
+- As imagens de `src/FerramentasDBA.UI/Assets` são recursos embutidos lidos pelo nome (ex.: `RecursosVisuais` carrega `"Logo.png"`). Renomear uma exige atualizar o `.csproj` e o código, senão quebra. Os `.sql` de `src/FerramentasDBA.Classes/Scripts` também são embutidos e o `ScriptLoader` os lê pelo nome, mas hoje nenhum módulo o chama (o T-SQL está inline; ver `docs/DOCUMENTACAO_TECNICA.md` §5).
 - Esta pasta (`Ferramenta_DBA`) é a única cópia do projeto: todas as mudanças são feitas aqui.
+- Uma branch só: `main`. Não crie outras branches; faça um commit por item concluído, direto na `main`. O envio para o GitHub é feito pelo João, no GitHub Desktop.
+- O que fazer e em que ordem está em `docs/ROADMAP.md`. Ao concluir um item, marque-o lá no mesmo commit.
+- Tela nova é um UserControl próprio em `src/FerramentasDBA.UI/Telas/<Área>/` (modelo: `Telas/Consulta`). Não acrescente telas dentro do `Menu_Raiz.cs`.
 - Depois de mudar código, rode:
   - `dotnet build FerramentasDBA.sln -c Release`
   - `dotnet test FerramentasDBA.sln -c Release`
 - Comentários no código e mensagens ao usuário em português.
-- Documentação de referência: `docs/DOCUMENTACAO_TECNICA.md`, `docs/COMO_FAZER_SETUP.md`, `installer/README.md`.
+- Documentação de referência: `docs/DOCUMENTACAO_TECNICA.md`, `docs/ROADMAP.md`, `docs/COMO_FAZER_SETUP.md`, `installer/README.md`.

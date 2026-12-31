@@ -169,8 +169,7 @@ Write-Host "Instalador (.msi) gerado em: $msiPath ($tamanhoMsiMB MB)" -Foregroun
 #    mesmo .msi já compilado (e testado) no passo anterior.
 #
 #    (A primeira tentativa aqui usava o bootstrapper "Burn" do próprio WiX
-#    -- installer\Bundle.wxs, ainda no repositório -- mas essa combinação
-#    específica de versões deu erro WIX0144 num teste real. Trocado pelo
+#    mas essa combinação específica de versões deu erro WIX0144 num teste real. Trocado pelo
 #    IExpress por ser mais simples e não ter mais nenhuma peça externa que
 #    possa ficar desalinhada de versão.)
 $exePath = Join-Path $outputDir "SQLRocket-Setup.exe"

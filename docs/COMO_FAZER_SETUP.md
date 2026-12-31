@@ -23,12 +23,11 @@ sozinho já compila, testa e roda.
 
 Duas formas, dependendo de onde você está partindo:
 
-**A. A partir do repositório no GitHub** (se você já publicou o projeto lá — ver
-`docs/COMO_PUBLICAR_NO_GITHUB.md`):
+**A. A partir do repositório no GitHub** :
 
 ```powershell
-git clone https://github.com/SEU_USUARIO/SEU_REPOSITORIO.git
-cd SEU_REPOSITORIO
+git clone https://github.com/JoaoSerafimPN/SQL_Rocket.git
+cd SQL_Rocket
 ```
 
 Se você não tem o `git` instalado e só fez upload pelo site (método usado neste
@@ -67,7 +66,7 @@ O executável final fica em
 
 ### Rodando os testes automatizados (opcional, mas recomendado)
 
-O projeto tem uma suíte de 75 testes de unidade (`tests\FerramentasDBA.Classes.Tests`)
+O projeto tem uma suíte de testes de unidade (`tests\FerramentasDBA.Classes.Tests`)
 que cobre as partes de lógica que não dependem de um SQL Server ao vivo (parsing de XML
 de plano de execução e deadlock, escaping de identificadores SQL, etc.):
 

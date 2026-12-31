@@ -1,0 +1,81 @@
+# Roteiro do SQL Rocket
+
+Lista única do que fazer, em ordem. Um item por vez: cada um vira um commit na `main`.
+
+**Como usar com o Claude Code:** abra na pasta do projeto, entre no modo de planejamento
+(`Shift+Tab`) e peça "planeje o item 1.2 do docs/ROADMAP.md". Aprove o plano para ele
+desenvolver. Ao terminar um item: compile, rode os testes, marque com `[x]` e faça o commit.
+
+## Etapa 0 — Feito em 31/12/2026
+
+- [x] **0.1 Editor de consultas** ("Consulta SQL" no menu). Ver `DOCUMENTACAO_TECNICA.md` §8.4.
+- [x] **0.2 Log de erros depois de instalado:** grava em `%APPDATA%\SQL Rocket\logs`.
+- [x] **0.3 Deadlock:** "Bloqueio Solicitado" mostra o modo que o processo pediu.
+- [x] **0.4 Uma branch só:** `main`.
+
+## Etapa 1 — Fechar a versão 1.1
+
+- [ ] **1.1 Testar o editor num SQL Server de homologação.** Roteiro no fim deste arquivo.
+  Fazer antes de qualquer outra coisa: a execução ainda não rodou contra um servidor real.
+- [ ] **1.2 Conexão marcada como Produção, Homologação ou Desenvolvimento.** Campo em
+  `ConexaoSalvaDto` e na tela de login. Em Produção: faixa vermelha no topo e, nas operações
+  destrutivas (restore, shrink, exclusão em lote, collation, comando crítico no editor),
+  digitar o nome do banco para confirmar.
+- [ ] **1.3 Versão 1.1.0:** atualizar os dois `.csproj`, `installer/Product.wxs`, a tela Sobre e
+  o manual; gerar o instalador e publicar em Releases no GitHub.
+
+## Etapa 2 — Editor de consultas, segunda parte
+
+- [ ] **2.1 Autocompletar** (Ctrl+Espaço) com tabelas, colunas e palavras-chave.
+- [ ] **2.2 Localizar e substituir** (Ctrl+F, Ctrl+H).
+- [ ] **2.3 Histórico das consultas executadas**, com busca. Decidir antes: textos podem conter
+  senhas (`CREATE LOGIN`), então não gravar esses comandos.
+- [ ] **2.4 Recuperar os scripts** não salvos quando o programa fecha sem querer.
+- [ ] **2.5 Abrir no editor** a partir do Top 25 e do Active Monitor.
+
+## Etapa 3 — Segurança e confiança
+
+- [ ] **3.1 Registro de auditoria** das operações destrutivas: quando, servidor, banco e comando.
+- [ ] **3.2 Testes contra um SQL Server de verdade no GitHub.** Outro job, em `ubuntu-latest`, com
+  o SQL Server em contêiner (a camada `Classes` é `net8.0` e roda em Linux). Começar por
+  `SessaoConsulta`, exclusão em lote e collation.
+- [ ] **3.3 Exportar qualquer grade para CSV**, reaproveitando `FormatadorValor`.
+
+## Etapa 4 — Organizar o código
+
+Uma tela por commit. O modelo é `Telas/Consulta`: um UserControl por tela, com o próprio
+`Dispose` e o próprio cancelamento.
+
+- [ ] **4.1 Tirar as telas do `Menu_Raiz.cs`** (quase 11 mil linhas). Ordem sugerida: Informações e
+  Logs (simples), Índices, Desempenho, Active Monitor, Comparador, Segurança, Backup, Collation,
+  Limpeza, Deadlock, Plano, Profiler.
+- [ ] **4.2 Juntar as telas repetidas** do Comparador e do Active Monitor local/Azure.
+- [ ] **4.3 Descartar a tela anterior ao navegar.** Só depois da 4.1 (motivo em `DefinirConteudo`).
+- [ ] **4.4 Dividir o `Modulo_Admin.cs`** em backup, collation e segurança.
+
+## Etapa 5 — Depois
+
+- [ ] **5.1 Avisar quando houver versão nova**, consultando as Releases do GitHub.
+- [ ] **5.2 Entrada do Azure AD** na tela de login.
+- [ ] **5.3 Assinar o instalador** (tira o aviso do Windows SmartScreen; exige certificado pago).
+
+---
+
+## Roteiro de teste do editor (item 1.1)
+
+Num servidor de **homologação**, com uma tabela de teste:
+
+1. `SELECT 1; PRINT 'oi'; SELECT * FROM NaoExiste;` numa linha cada: aparecem a grade, a mensagem
+   e o erro com o número de linha certo.
+2. Criar `#t` numa execução e ler em outra, na mesma aba: a tabela continua lá.
+3. `USE outro_banco`: a lista "Banco" e o painel de objetos acompanham.
+4. `SELECT` numa tabela com mais de 1.000 linhas: para no limite e avisa.
+5. `WAITFOR DELAY '00:01:00'` e **Cancelar**: para em até um ou dois segundos.
+6. Marcar **Executar em transação**, fazer um `UPDATE` com `WHERE`, conferir e **Desfazer**: o valor volta.
+   Repetir com **Confirmar**.
+7. `DELETE FROM dbo.TabelaDeTeste` sem `WHERE`: pede confirmação; "Não" não executa nada.
+8. **Somente leitura** com um `UPDATE`: recusa.
+9. **Plano estimado** de um `UPDATE`: mostra o plano e **não** altera o dado.
+10. **Incluir plano real** e **Leituras e tempo**: plano na aba própria, leituras em Mensagens.
+11. Fechar a aba e o programa com transação aberta: os dois perguntam antes.
+12. Conectado ao Azure SQL: trocar de banco pela lista.

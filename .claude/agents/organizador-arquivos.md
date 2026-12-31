@@ -11,7 +11,7 @@ Antes de mover ou renomear:
 
 1. Confirme que a origem existe e que o destino ainda não existe. Se o destino já existir, pare e avise; não sobrescreva nada.
 2. Procure (com Grep) referências ao nome antigo em `*.cs`, `*.csproj`, `*.sln`, `*.wxs`, `*.ps1`, `*.yml` e `*.md`.
-3. Se o arquivo for uma imagem de `src/FerramentasDBA.UI/Assets` ou um `.sql` de `src/FerramentasDBA.Classes/Scripts`, lembre que ele é lido pelo nome em tempo de execução. Mover sem ajustar o código quebra o programa.
+3. Se o arquivo for uma imagem de `src/FerramentasDBA.UI/Assets`, lembre que ela é lida pelo nome em tempo de execução: mover sem ajustar o código quebra o programa. Para um `.sql` de `src/FerramentasDBA.Classes/Scripts`, procure chamadas a `ScriptLoader` com o nome antigo.
 
 Depois:
 
