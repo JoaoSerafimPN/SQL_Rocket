@@ -40,6 +40,52 @@ public sealed class SessaoConsulta : IAsyncDisposable
 
     public bool Executando { get; private set; }
 
+    /// <summary>Nome do banco que a aba perdeu (apagado ou inacessível), enquanto não escolher outro.</summary>
+    public string? BancoPerdido { get; private set; }
+
+    /// <summary>
+    /// A aba está sem banco: nada vai ao servidor até escolher um. Não é o mesmo
+    /// que <see cref="Banco"/> vazio, que significa "banco padrão do login".
+    /// </summary>
+    public bool SemBanco => BancoPerdido is not null;
+
+    private const string AvisoSemBanco = "Escolha um banco na lista. Nada foi executado.";
+
+    /// <summary>
+    /// Deixa a aba sem banco. Devolve false, sem mexer em nada, se houver
+    /// consulta em execução ou uma transação ainda viva nesta conexão.
+    /// </summary>
+    public async Task<bool> FicarSemBancoAsync()
+    {
+        if (Executando || SemBanco)
+        {
+            return false;
+        }
+
+        Executando = true;
+        try
+        {
+            if (TransacoesAbertas > 0)
+            {
+                await AtualizarEstadoAsync().ConfigureAwait(false);
+                if (TransacoesAbertas > 0 && _conexao?.State == System.Data.ConnectionState.Open)
+                {
+                    return false;
+                }
+            }
+
+            await FecharAsync().ConfigureAwait(false);
+            TransacoesAbertas = 0;
+            BancoPerdido = Banco;
+            Banco = string.Empty;
+            return true;
+        }
+        finally
+        {
+            Executando = false;
+        }
+    }
+
     /// <summary>Executa o script inteiro, lote a lote.</summary>
     public Task<ResultadoConsultaDto> ExecutarAsync(string script, OpcoesConsulta opcoes, CancellationToken ct = default) =>
         ComandarAsync(script, opcoes, somentePlano: false, ct);
@@ -76,8 +122,10 @@ public sealed class SessaoConsulta : IAsyncDisposable
         }
 
         var anterior = Banco;
+        var perdido = BancoPerdido;
         await FecharAsync().ConfigureAwait(false);
         Banco = banco;
+        BancoPerdido = null;
         try
         {
             await GarantirConexaoAsync(ct).ConfigureAwait(false);
@@ -85,6 +133,7 @@ public sealed class SessaoConsulta : IAsyncDisposable
         catch
         {
             Banco = anterior;
+            BancoPerdido = perdido;
             throw;
         }
     }
@@ -186,6 +235,11 @@ public sealed class SessaoConsulta : IAsyncDisposable
         string script, OpcoesConsulta opcoes, bool somentePlano, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(opcoes);
+        if (SemBanco)
+        {
+            throw new InvalidOperationException(AvisoSemBanco);
+        }
+
         if (Executando)
         {
             throw new InvalidOperationException("Já existe uma consulta em execução nesta aba.");
@@ -641,6 +695,11 @@ public sealed class SessaoConsulta : IAsyncDisposable
 
     private string StringConexao(bool auxiliar)
     {
+        if (SemBanco)
+        {
+            throw new InvalidOperationException(AvisoSemBanco);
+        }
+
         var builder = new SqlConnectionStringBuilder(_conectar.ObterStringConexao())
         {
             ApplicationName = $"{Conectar_SQL.NomeAplicacao} - Consulta",
@@ -690,7 +749,8 @@ public sealed class SessaoConsulta : IAsyncDisposable
         try
         {
             await conexao.OpenAsync(ct).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(Banco))
+            // Sem banco, uma busca antiga que terminou agora não o traz de volta.
+            if (!SemBanco && string.IsNullOrWhiteSpace(Banco))
             {
                 Banco = conexao.Database;
             }
