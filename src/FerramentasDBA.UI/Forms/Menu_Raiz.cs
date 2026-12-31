@@ -4500,6 +4500,7 @@ public partial class Menu_Raiz : Form
 
             var (chaveSelecionada, primeiraLinhaVisivel) = CapturarEstadoGrade(grid, ObterChaveProcesso);
 
+            DicasAbertas.FecharTodas();
             grid.DataSource = filtrado.ToList();
             AplicarFormatacaoColunas();
             AplicarDestaqueBloqueios();
@@ -4530,6 +4531,7 @@ public partial class Menu_Raiz : Form
 
         void AtualizarConsultasRecentes(List<ConsultaCustosaDto> consultas)
         {
+            DicasAbertas.FecharTodas();
             gridConsultas.Rows.Clear();
             foreach (var consulta in consultas.Take(5))
             {
@@ -4549,6 +4551,7 @@ public partial class Menu_Raiz : Form
 
         void AtualizarConexoes(List<ConexaoAgrupadaDto> conexoes)
         {
+            DicasAbertas.FecharTodas();
             gridConexoes.DataSource = conexoes;
         }
 
@@ -5102,6 +5105,7 @@ public partial class Menu_Raiz : Form
 
             var (chaveSelecionada, primeiraLinhaVisivel) = CapturarEstadoGrade(grid, ObterChaveProcesso);
 
+            DicasAbertas.FecharTodas();
             grid.DataSource = filtrado.ToList();
             AplicarFormatacaoColunas();
             AplicarDestaqueBloqueios();
@@ -5158,6 +5162,7 @@ public partial class Menu_Raiz : Form
                 ? "Recent Expensive Queries"
                 : $"Recent Expensive Queries — {bancoFiltro}";
 
+            DicasAbertas.FecharTodas();
             gridConsultas.Rows.Clear();
             foreach (var consulta in consultas.Take(5))
             {
@@ -5181,6 +5186,7 @@ public partial class Menu_Raiz : Form
 
         void AtualizarConexoes(List<ConexaoAgrupadaDto> conexoes)
         {
+            DicasAbertas.FecharTodas();
             gridConexoes.DataSource = conexoes;
         }
 
@@ -11284,9 +11290,31 @@ public partial class Menu_Raiz : Form
         // propósito NÃO recebem o token e portanto continuam podendo voltar
         // depois da troca de página). Enquanto isso não for feito, vazar
         // memória é preferível a derrubar o app no meio de um restore.
+
+        // Sem isto, a dica de uma célula ou do diagrama fica solta sobre o menu. A ordem
+        // importa: desligar antes impede dica nova na página que sai; religar depois
+        // mantém as dicas na página reaproveitada (Consulta SQL).
+        foreach (Control anterior in pnlCorpoConteudo.Controls)
+        {
+            DicasAbertas.Ligar(anterior, false);
+        }
+
+        DicasAbertas.FecharTodas();
         pnlCorpoConteudo.Controls.Clear();
         conteudo.Dock = DockStyle.Fill;
         pnlCorpoConteudo.Controls.Add(conteudo);
+        DicasAbertas.Ligar(conteudo, true);
+        _ = FecharDicasDeNovoAsync();
+    }
+
+    /// <summary>A dica do teclado pode estar marcada para abrir meio segundo depois da tecla.</summary>
+    private async Task FecharDicasDeNovoAsync()
+    {
+        await Task.Delay(900);
+        if (!IsDisposed && IsHandleCreated)
+        {
+            DicasAbertas.FecharTodas();
+        }
     }
 
     /// <summary>
