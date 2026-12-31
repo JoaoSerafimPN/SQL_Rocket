@@ -121,21 +121,49 @@ public class Modulo_Indices
     }
 
     /// <summary>
-    /// Reconstrói (REBUILD) um único índice — mesmo comando/opções WITH da
-    /// stored procedure de referência fornecida pelo usuário
-    /// (PROC_RECRIAORGANIZA_INDICE), só que executado diretamente pelo app
-    /// via ADO.NET, sem precisar que a procedure exista no servidor.
+    /// Reconstrói (REBUILD) um único índice. Parte da stored procedure de
+    /// referência do usuário (PROC_RECRIAORGANIZA_INDICE), executada pelo app, mas
+    /// sem repetir todas as opções dela: PAD_INDEX e os dois bloqueios ficam
+    /// gravados no índice e o Rebuild os mantém quando não são citados; o
+    /// STATISTICS_NORECOMPUTE poderia voltar a OFF, então é lido antes e repetido.
+    /// Ver <see cref="ScriptIndice.MontarRebuild"/>.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Não foi possível ler o valor: o Rebuild não é feito.</exception>
     public async Task ReconstruirIndiceAsync(string nomeTabela, string nomeIndice, string? nomeBanco = null, IProgress<string>? mensagens = null, CancellationToken ct = default)
     {
-        var script =
-            $"ALTER INDEX [{IdentificadorSql.EscaparColchetes(nomeIndice)}] ON {IdentificadorSql.Qualificar(nomeTabela)} " +
-            "REBUILD PARTITION = ALL WITH ( PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, " +
-            "ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON, ONLINE = OFF, SORT_IN_TEMPDB = OFF );";
+        await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
+        MudarBancoSeInformado(conexao, nomeBanco);
+
+        var semRecalculo = await LerSemRecalculoAsync(conexao, nomeTabela, nomeIndice, ct);
 
         mensagens?.Report($"Reconstruindo (REBUILD) o índice \"{nomeIndice}\"...");
-        await ExecutarNonQueryAsync(script, nomeBanco, ct);
+        await using var comando = conexao.CreateCommand();
+        comando.CommandText = ScriptIndice.MontarRebuild(nomeTabela, nomeIndice, semRecalculo);
+        comando.CommandTimeout = 0;
+        await comando.ExecuteNonQueryAsync(ct);
         mensagens?.Report($"Índice \"{nomeIndice}\" reconstruído com sucesso.");
+    }
+
+    private static async Task<bool> LerSemRecalculoAsync(SqlConnection conexao, string nomeTabela, string nomeIndice, CancellationToken ct)
+    {
+        var falha = $"Não foi possível ler STATISTICS_NORECOMPUTE do índice \"{nomeIndice}\". O Rebuild dele não foi feito.";
+        List<Dictionary<string, object?>> linhas;
+        try
+        {
+            linhas = await LerLinhasAsync(conexao,
+                "SELECT S.no_recompute FROM sys.stats AS S " +
+                "JOIN sys.indexes AS I ON I.object_id = S.object_id AND I.index_id = S.stats_id " +
+                "WHERE I.object_id = OBJECT_ID(@tabela) AND I.name = @indice;",
+                ct, ("@tabela", IdentificadorSql.Qualificar(nomeTabela)), ("@indice", nomeIndice));
+        }
+        catch (SqlException ex)
+        {
+            throw new InvalidOperationException($"{falha} {ex.Message}", ex);
+        }
+
+        return linhas.SingleOrDefault()?["no_recompute"] is bool valor
+            ? valor
+            : throw new InvalidOperationException(falha);
     }
 
     /// <summary>

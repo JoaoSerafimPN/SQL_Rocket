@@ -237,6 +237,16 @@ public static class ScriptIndice
         return motivos;
     }
 
+    /// <summary>
+    /// Único lugar com REBUILD. PAD_INDEX, ALLOW_ROW_LOCKS e ALLOW_PAGE_LOCKS não
+    /// são citados, e o índice mantém os que tem. ONLINE e SORT_IN_TEMPDB não são
+    /// gravados no índice.
+    /// </summary>
+    /// <param name="semRecalculo">O STATISTICS_NORECOMPUTE lido do índice, repetido aqui.</param>
+    public static string MontarRebuild(string tabela, string indice, bool semRecalculo) =>
+        $"ALTER INDEX {Nome(indice)} ON {IdentificadorSql.Qualificar(tabela)} REBUILD PARTITION = ALL WITH " +
+        $"(STATISTICS_NORECOMPUTE = {(semRecalculo ? "ON" : "OFF")}, ONLINE = OFF, SORT_IN_TEMPDB = OFF);";
+
     public static string MontarExclusao(DefinicaoIndice def) => def.EhRestricao
         ? $"ALTER TABLE {Tabela(def)} DROP CONSTRAINT {Nome(def.Nome)};"
         : $"DROP INDEX {Nome(def.Nome)} ON {Tabela(def)};";

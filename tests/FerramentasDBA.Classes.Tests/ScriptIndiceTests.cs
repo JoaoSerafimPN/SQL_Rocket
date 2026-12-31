@@ -352,4 +352,14 @@ public class ScriptIndiceTests
         // Nonclustered não religa nada.
         Assert.Empty(ScriptIndice.MotivosParaAplicar(Indice(), new[] { desabilitado }, Espacos));
     }
+
+    [Theory]
+    [InlineData("dbo.Cmp", "IX_A", true, "[IX_A] ON [dbo].[Cmp]", "ON")]
+    [InlineData("dbo.Cmp", "IX_A", false, "[IX_A] ON [dbo].[Cmp]", "OFF")]
+    [InlineData("dbo.Minha.Tabela", "i]x", false, "[i]]x] ON [dbo].[Minha.Tabela]", "OFF")]
+    public void Rebuild_RepeteONoRecomputeENaoTrocaAsOutrasOpcoes(
+        string tabela, string indice, bool semRecalculo, string alvo, string valor) =>
+        Assert.Equal(
+            $"ALTER INDEX {alvo} REBUILD PARTITION = ALL WITH (STATISTICS_NORECOMPUTE = {valor}, ONLINE = OFF, SORT_IN_TEMPDB = OFF);",
+            ScriptIndice.MontarRebuild(tabela, indice, semRecalculo));
 }
