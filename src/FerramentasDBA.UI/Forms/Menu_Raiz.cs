@@ -3199,8 +3199,6 @@ public partial class Menu_Raiz : Form
 
         DefinirConteudo(cartao);
 
-        string? BancoAtual() => string.IsNullOrWhiteSpace(cmbBanco.Text) ? null : cmbBanco.Text.Trim();
-
         // Token desta página (ver _ctsPaginaAtiva) — copiado por VALOR. Só
         // entra em consultas de LEITURA; a exclusão do índice continua com o
         // CTS próprio de ExecutarManutencaoIndiceAsync.
@@ -3218,21 +3216,57 @@ public partial class Menu_Raiz : Form
             lblStatus.Text = mensagem;
         }
 
+        var carga = new CargaDoBanco(cmbBanco, ServidorDaConexao);
+        var emAcao = false;
+
+        // Único lugar que liga ou desliga o que grava.
+        void AtualizarBotoes() => btnExcluir.Enabled = carga.Carregado is not null && !emAcao;
+
+        carga.Descartada += () =>
+        {
+            grid.DataSource = null;
+            lblStatus.ForeColor = CorTextoSecundario;
+            lblStatus.Text = "Clique em Carregar.";
+            AtualizarBotoes();
+        };
+        AtualizarBotoes();
+
         async Task CarregarDadosAsync()
         {
+            if (tokenPagina.IsCancellationRequested)
+            {
+                return;
+            }
+
             btnCarregar.Enabled = false;
             Cursor = Cursors.WaitCursor;
-            lblStatus.ForeColor = CorTextoSecundario;
+            carga.Descartar();
             lblStatus.Text = "Carregando...";
+            int? pedido = null;
+
+            // Verdadeiro quando a resposta já não interessa: saiu da página ou mudou o banco.
+            bool Atrasada() => tokenPagina.IsCancellationRequested || lblStatus.IsDisposed
+                || pedido is int p && carga.Atrasada(p);
+
             try
             {
-                var dados = await _moduloIndices.ObterIndicesNuncaUtilizadosAsync(BancoAtual(), tokenPagina);
-                if (tokenPagina.IsCancellationRequested || lblStatus.IsDisposed)
+                await PreencherBancoDaConexaoAsync(cmbBanco, tokenPagina);
+                if (Atrasada())
+                {
+                    return;
+                }
+
+                pedido = carga.Descartar();
+                var alvo = carga.Selecionado;
+                lblStatus.Text = "Carregando...";
+                var dados = await _moduloIndices.ObterIndicesNuncaUtilizadosAsync(alvo.Banco, tokenPagina);
+                if (Atrasada())
                 {
                     return;
                 }
 
                 grid.DataSource = dados;
+                carga.Concluir(alvo);
                 lblStatus.ForeColor = CorTextoSecundario;
                 lblStatus.Text = $"{dados.Count} índice(s) sem uso registrado.";
             }
@@ -3242,7 +3276,7 @@ public partial class Menu_Raiz : Form
             }
             catch (Exception ex)
             {
-                if (tokenPagina.IsCancellationRequested || lblStatus.IsDisposed)
+                if (Atrasada())
                 {
                     return;
                 }
@@ -3255,6 +3289,10 @@ public partial class Menu_Raiz : Form
             {
                 Cursor = Cursors.Default;
                 btnCarregar.Enabled = true;
+                if (!grid.IsDisposed)
+                {
+                    AtualizarBotoes();
+                }
             }
         }
 
@@ -3266,7 +3304,14 @@ public partial class Menu_Raiz : Form
             // confirmação, para que um segundo clique não abra um segundo
             // diálogo nem dispare a mesma operação destrutiva duas vezes em
             // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnExcluir.Enabled = false;
+            if (emAcao || !AlvoConfere(carga.Carregado, carga.Selecionado))
+            {
+                return;
+            }
+
+            var banco = carga.Carregado!.Banco!;
+            emAcao = true;
+            AtualizarBotoes();
             try
             {
                 if (grid.CurrentRow?.DataBoundItem is not IndiceNaoUtilizadoDto indice)
@@ -3279,13 +3324,13 @@ public partial class Menu_Raiz : Form
                 var ehRestricao = indice.EhChavePrimaria || indice.EhRestricaoUnica;
                 var tipoRegistro = indice.EhChavePrimaria ? "a chave primária" : ehRestricao ? "a restrição única" : "o índice";
 
-                var confirmar = MessageBox.Show(this,
+                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                     $"Tem certeza que deseja excluir {tipoRegistro} \"{indice.NomeIndice}\" da tabela \"{indice.NomeTabela}\"?" +
                     "\n\nEm seguida será pedido para salvar um script de recriação em um arquivo local — guarde-o para " +
                     "poder recriar o índice se precisar reverter.",
-                    "Confirmar exclusão", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-
-                if (confirmar != DialogResult.Yes)
+                    "Confirmar exclusão")
+                    // A tela pode ter mudado com a confirmação aberta.
+                    || !AlvoConfere(carga.Carregado, carga.Selecionado))
                 {
                     return;
                 }
@@ -3293,7 +3338,7 @@ public partial class Menu_Raiz : Form
                 string script;
                 try
                 {
-                    script = await _moduloIndices.GerarScriptRecriacaoIndiceAsync(indice.NomeTabela, indice.NomeIndice, BancoAtual());
+                    script = await _moduloIndices.GerarScriptRecriacaoIndiceAsync(indice.NomeTabela, indice.NomeIndice, banco);
                 }
                 catch (Exception ex)
                 {
@@ -3320,7 +3365,8 @@ public partial class Menu_Raiz : Form
 
                 try
                 {
-                    File.WriteAllText(dialogoSalvar.FileName, script);
+                    // Com BOM: sem ele o sqlcmd lê errado os nomes com acento.
+                    File.WriteAllText(dialogoSalvar.FileName, script, System.Text.Encoding.UTF8);
                 }
                 catch (Exception ex)
                 {
@@ -3330,12 +3376,17 @@ public partial class Menu_Raiz : Form
                     return;
                 }
 
+                if (!AlvoConfere(carga.Carregado, carga.Selecionado))
+                {
+                    return;
+                }
+
                 var aviso =
                     $"Atenção: o script de recriação já foi salvo em \"{dialogoSalvar.FileName}\". A exclusão é uma " +
                     "operação DDL, geralmente rápida — mesmo assim, evite cancelar com ela em andamento.";
 
                 await ExecutarManutencaoIndiceAsync($"Excluir — {indice.NomeTabela}.{indice.NomeIndice}",
-                    (progresso, ct) => _moduloIndices.ExcluirIndiceAsync(indice.NomeTabela, indice.NomeIndice, BancoAtual(), progresso, ct),
+                    (progresso, ct) => _moduloIndices.ExcluirIndiceAsync(indice.NomeTabela, indice.NomeIndice, banco, progresso, ct),
                     aviso);
 
                 await CarregarDadosAsync();
@@ -3346,14 +3397,21 @@ public partial class Menu_Raiz : Form
             }
             finally
             {
-                btnExcluir.Enabled = true;
+                emAcao = false;
+                AtualizarBotoes();
             }
         };
 
         // Combo "Banco de Dados": helper único compartilhado pelas seis telas
         // que têm esse combo (ver PreencherComboBancosAsync).
-        _ = PreencherComboBancosAsync(cmbBanco, ReportarFalhaCombo, tokenPagina);
-        _ = CarregarDadosAsync();
+        _ = CarregarAoAbrirAsync();
+
+        // A lista de bancos vem antes dos dados, e não ao mesmo tempo.
+        async Task CarregarAoAbrirAsync()
+        {
+            await PreencherComboBancosAsync(cmbBanco, ReportarFalhaCombo, tokenPagina);
+            await CarregarDadosAsync();
+        }
     }
 
     /// <summary>
@@ -3509,23 +3567,59 @@ public partial class Menu_Raiz : Form
             }
         }
 
+        var carga = new CargaDoBanco(cmbBanco, ServidorDaConexao);
+        var emAcao = false;
+
+        // Único lugar que liga ou desliga o que grava.
+        void AtualizarBotoes() => btnCriar.Enabled = carga.Carregado is not null && !emAcao;
+
+        carga.Descartada += () =>
+        {
+            grid.DataSource = null;
+            lblStatus.ForeColor = CorTextoSecundario;
+            lblStatus.Text = "Clique em Carregar.";
+            AtualizarBotoes();
+        };
+        AtualizarBotoes();
+
         async Task CarregarDadosAsync()
         {
+            if (tokenPagina.IsCancellationRequested)
+            {
+                return;
+            }
+
             btnCarregar.Enabled = false;
             Cursor = Cursors.WaitCursor;
-            lblStatus.ForeColor = CorTextoSecundario;
+            carga.Descartar();
             lblStatus.Text = "Carregando...";
+            int? pedido = null;
+
+            // Verdadeiro quando a resposta já não interessa: saiu da página ou mudou o banco.
+            bool Atrasada() => tokenPagina.IsCancellationRequested || lblStatus.IsDisposed
+                || pedido is int p && carga.Atrasada(p);
+
             try
             {
+                await PreencherBancoDaConexaoAsync(cmbBanco, tokenPagina);
+                if (Atrasada())
+                {
+                    return;
+                }
+
+                pedido = carga.Descartar();
+                var alvo = carga.Selecionado;
+                lblStatus.Text = "Carregando...";
                 var tabela = cmbTabela.Text.Trim();
                 var dados = await _moduloIndices.ObterIndicesSugeridosAsync(
-                    BancoAtual(), string.IsNullOrWhiteSpace(tabela) ? null : tabela, tokenPagina);
-                if (tokenPagina.IsCancellationRequested || lblStatus.IsDisposed)
+                    alvo.Banco, string.IsNullOrWhiteSpace(tabela) ? null : tabela, tokenPagina);
+                if (Atrasada())
                 {
                     return;
                 }
 
                 grid.DataSource = dados;
+                carga.Concluir(alvo);
                 lblStatus.ForeColor = CorTextoSecundario;
                 lblStatus.Text = string.IsNullOrWhiteSpace(tabela)
                     ? $"{dados.Count} sugestão(ões) de índice encontrada(s) no banco."
@@ -3537,7 +3631,7 @@ public partial class Menu_Raiz : Form
             }
             catch (Exception ex)
             {
-                if (tokenPagina.IsCancellationRequested || lblStatus.IsDisposed)
+                if (Atrasada())
                 {
                     return;
                 }
@@ -3550,6 +3644,10 @@ public partial class Menu_Raiz : Form
             {
                 Cursor = Cursors.Default;
                 btnCarregar.Enabled = true;
+                if (!grid.IsDisposed)
+                {
+                    AtualizarBotoes();
+                }
             }
         }
 
@@ -3564,7 +3662,14 @@ public partial class Menu_Raiz : Form
             // confirmação, para que um segundo clique não abra um segundo
             // diálogo nem dispare a mesma operação destrutiva duas vezes em
             // paralelo (mesma ideia do SetBotoesAplicar do Comparador).
-            btnCriar.Enabled = false;
+            if (emAcao || !AlvoConfere(carga.Carregado, carga.Selecionado))
+            {
+                return;
+            }
+
+            var banco = carga.Carregado!.Banco!;
+            emAcao = true;
+            AtualizarBotoes();
             try
             {
                 if (grid.CurrentRow?.DataBoundItem is not IndiceSugeridoDto sugestao)
@@ -3574,13 +3679,13 @@ public partial class Menu_Raiz : Form
                     return;
                 }
 
-                var confirmar = MessageBox.Show(this,
+                if (!ConfirmacaoDestrutiva.Perguntar(this, _conectarSql.ConfiguracaoAtual, banco,
                     $"Criar o seguinte índice na tabela \"{sugestao.NomeTabela}\"?\n\n{sugestao.ScriptCriacaoSugerido}" +
                     "\n\nAtenção: a criação de um índice pode deixar o banco de dados lento enquanto estiver em " +
                     "andamento (bloqueios e uso intenso de CPU/disco), especialmente em tabelas grandes.",
-                    "Confirmar criação de índice", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-
-                if (confirmar != DialogResult.Yes)
+                    "Confirmar criação de índice")
+                    // A tela pode ter mudado com a confirmação aberta.
+                    || !AlvoConfere(carga.Carregado, carga.Selecionado))
                 {
                     return;
                 }
@@ -3591,7 +3696,7 @@ public partial class Menu_Raiz : Form
                 // índice pela metade, então aqui o botão Cancelar pode ser oferecido
                 // sem ressalva.
                 await ExecutarManutencaoIndiceAsync($"Criar índice — {sugestao.NomeTabela}",
-                    (progresso, ct) => _moduloIndices.CriarIndiceSugeridoAsync(sugestao.ScriptCriacaoSugerido, BancoAtual(), progresso, ct),
+                    (progresso, ct) => _moduloIndices.CriarIndiceSugeridoAsync(sugestao.ScriptCriacaoSugerido, banco, progresso, ct),
                     "Atenção: a criação do índice pode deixar o banco de dados lento (bloqueios e uso intenso de " +
                     "CPU/disco) até terminar, especialmente em tabelas grandes. Se preferir, clique em \"Cancelar " +
                     "operação\" abaixo para cancelar a criação — é seguro, o SQL Server desfaz a criação sem deixar " +
@@ -3605,15 +3710,22 @@ public partial class Menu_Raiz : Form
             }
             finally
             {
-                btnCriar.Enabled = true;
+                emAcao = false;
+                AtualizarBotoes();
             }
         };
 
         // Combo "Banco de Dados": helper único compartilhado pelas seis telas
         // que têm esse combo (ver PreencherComboBancosAsync).
-        _ = PreencherComboBancosAsync(cmbBanco, ReportarFalhaCombo, tokenPagina);
-        _ = CarregarTabelasAsync();
-        _ = CarregarDadosAsync();
+        _ = CarregarAoAbrirAsync();
+
+        // A lista de bancos vem antes dos dados, e não ao mesmo tempo.
+        async Task CarregarAoAbrirAsync()
+        {
+            await PreencherComboBancosAsync(cmbBanco, ReportarFalhaCombo, tokenPagina);
+            _ = CarregarTabelasAsync();
+            await CarregarDadosAsync();
+        }
     }
 
     /// <summary>
@@ -5977,6 +6089,71 @@ public partial class Menu_Raiz : Form
 
         MessageBox.Show(this, motivo, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         return false;
+    }
+
+    /// <summary>
+    /// Estado das telas de Índice: de que banco veio o que está na grade. Mudou o
+    /// texto do banco, o que foi carregado é descartado e a tela é limpa.
+    /// </summary>
+    private sealed class CargaDoBanco
+    {
+        private readonly ComboBox _combo;
+        private readonly string _servidor;
+        private string _bancoNaTela;
+        private int _pedido;
+
+        public CargaDoBanco(ComboBox combo, string servidor)
+        {
+            _combo = combo;
+            _servidor = servidor;
+            _bancoNaTela = combo.Text.Trim();
+            combo.TextChanged += (_, _) =>
+            {
+                if (combo.Text.Trim() != _bancoNaTela)
+                {
+                    _bancoNaTela = combo.Text.Trim();
+                    Descartar();
+                }
+            };
+        }
+
+        /// <summary>A tela limpa as grades e desliga os botões aqui.</summary>
+        public event Action? Descartada;
+
+        public AlvoDaTela? Carregado { get; private set; }
+
+        public AlvoDaTela Selecionado => new(_servidor, _combo.Text.Trim());
+
+        /// <summary>Devolve o número do pedido; um carregamento anterior deixa de valer.</summary>
+        public int Descartar()
+        {
+            Carregado = null;
+            var pedido = ++_pedido;
+            Descartada?.Invoke();
+            return pedido;
+        }
+
+        public bool Atrasada(int pedido) => pedido != _pedido;
+
+        public void Concluir(AlvoDaTela alvo) => Carregado = alvo;
+    }
+
+    /// <summary>
+    /// Campo vazio continua valendo o banco do login, mas o nome passa a aparecer:
+    /// sem ele não há o que mostrar na confirmação nem conferir antes de gravar.
+    /// </summary>
+    private async Task PreencherBancoDaConexaoAsync(ComboBox combo, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(combo.Text))
+        {
+            return;
+        }
+
+        var banco = await _conectarSql.ObterBancoDaConexaoAsync(ct);
+        if (!combo.IsDisposed && string.IsNullOrWhiteSpace(combo.Text))
+        {
+            combo.Text = banco;
+        }
     }
 
     /// <summary>
