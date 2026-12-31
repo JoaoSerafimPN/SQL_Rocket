@@ -282,7 +282,7 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   - Comparadores: cada leitura do catálogo tem limite de 30 segundos. Em banco muito grande, ou com outra sessão alterando estrutura, pode dar erro de tempo. Nada é alterado; tente de novo.
   - Rebuild: índice sem linha em `sys.stats` não é reconstruído, e a tela diz o motivo. Pode acontecer com índice XML e espacial. Columnstore pode ser recusado pelo SQL Server, por causa da opção repetida.
   - Rebuild: estatística incremental por partição (`STATISTICS_INCREMENTAL`) e amostra fixa da estatística não são lidas nem repetidas.
-  - Comparador de Banco de dados: coluna `ROWGUIDCOL`, com `IDENTITY NOT FOR REPLICATION` ou de tipo criado pelo usuário, em qualquer lado, é recusada. A definição do tipo não é comparada. Isso aparece só na coluna "Observação": o resumo pode dizer "Tudo igual!" mesmo assim.
+  - Comparador de Banco de dados: coluna `ROWGUIDCOL`, com `IDENTITY NOT FOR REPLICATION` ou de tipo criado pelo usuário, em qualquer lado, é recusada. A definição do tipo não é comparada. Isso aparece na coluna "Observação", e o resumo conta as observações em vez de dizer "Tudo igual!".
   - Comparador de Banco de dados: coluna e tabela novas saem sem chave, índice, `DEFAULT`, `CHECK`, descrição, gatilho e opções da tabela, e o `IDENTITY` recomeça como (1,1). A pergunta avisa.
   - Comparador de Banco de dados: a dimensão do tipo `vector` (SQL Server 2025 e Azure SQL) não é comparada, e criar uma coluna dessas dá erro.
   - Dicas: depois de trocar de tela com o foco ainda na grade de resultado, a dica do teclado pode não abrir ao voltar. A do mouse abre.

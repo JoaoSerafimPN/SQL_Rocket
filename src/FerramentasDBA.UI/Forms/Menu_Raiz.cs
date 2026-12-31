@@ -2164,7 +2164,8 @@ public partial class Menu_Raiz : Form
                 var iguais = resultadoAtual.Count - diferentes - ausentes;
                 lblStatus.Text = $"{resultadoAtual.Count} coluna(s) comparada(s): {iguais} igual(is), {diferentes} diferente(s), {ausentes} ausente(s) — {DateTime.Now:HH:mm:ss}.";
                 AtualizarResumoComparacao(lblResumoTotal, lblResumoIguais, lblResumoDiferentes, lblResumoAusentes, resultadoAtual.Count, iguais, diferentes, ausentes, "colunas",
-                    resultadoAtual.Count(r => r.CollationDiferente));
+                    resultadoAtual.Count(r => r.CollationDiferente),
+                    resultadoAtual.Count(r => r.Observacao.Length > 0));
                 SetBotoesAplicar(resultadoAtual.Count > 0);
             }
             catch (Exception ex)
@@ -11048,28 +11049,12 @@ public partial class Menu_Raiz : Form
     /// <summary>Preenche o painel de <see cref="CriarPainelResumoComparacao"/> depois de uma comparação bem-sucedida.</summary>
     private static void AtualizarResumoComparacao(
         Label lblTotal, Label lblIguais, Label lblDiferentes, Label lblAusentes,
-        int total, int iguais, int diferentes, int ausentes, string nomeItemPlural, int collationsDiferentes = 0)
+        int total, int iguais, int diferentes, int ausentes, string nomeItemPlural, int collationsDiferentes = 0, int observacoes = 0)
     {
-        if (total == 0)
-        {
-            lblTotal.Text = $"Nenhum(a) {nomeItemPlural} encontrado(a).";
-            lblTotal.ForeColor = CorTextoSecundario;
-        }
-        else if (diferentes == 0 && ausentes == 0 && collationsDiferentes > 0)
-        {
-            lblTotal.Text = $"Estrutura igual, {collationsDiferentes} collation(s) diferente(s)";
-            lblTotal.ForeColor = CorTitulo;
-        }
-        else if (diferentes == 0 && ausentes == 0)
-        {
-            lblTotal.Text = "Tudo igual!";
-            lblTotal.ForeColor = Color.FromArgb(30, 120, 60);
-        }
-        else
-        {
-            lblTotal.Text = $"{diferentes + ausentes} diferença(s) em {total} {nomeItemPlural}";
-            lblTotal.ForeColor = CorTitulo;
-        }
+        lblTotal.Text = ResumoComparacao.Titulo(total, diferentes, ausentes, nomeItemPlural, observacoes);
+        lblTotal.ForeColor = total == 0 ? CorTextoSecundario
+            : lblTotal.Text == ResumoComparacao.TudoIgual ? Color.FromArgb(30, 120, 60)
+            : CorTitulo;
 
         lblIguais.Text = $"{iguais} igual(is)";
         lblDiferentes.Text = $"{diferentes} diferente(s)" +
