@@ -99,6 +99,24 @@ public class ConsultaUseTests
         Assert.Equal(new[] { "SELECT Errado", "SELECT Errado", "SELECT 2" }, executados);
     }
 
+    [Theory]
+    [InlineData("SET SHOWPLAN_XML OFF\nGO\nDELETE FROM dbo.T")]
+    [InlineData("set showplan_xml on")]
+    [InlineData("SELECT 1\nGO\nSET /* x */ SHOWPLAN_XML OFF")]
+    public void PlanoEstimado_ScriptComShowplanXml_Recusa(string script)
+    {
+        Assert.True(SessaoConsulta.MexeNoShowplan(script));
+    }
+
+    [Theory]
+    [InlineData("SELECT 1 -- SET SHOWPLAN_XML OFF")]
+    [InlineData("/* SHOWPLAN_XML */ SELECT 'SET SHOWPLAN_XML OFF'")]
+    [InlineData("SELECT [SHOWPLAN_XML] FROM dbo.T")]
+    public void PlanoEstimado_PalavraEmComentarioTextoOuNome_Aceita(string script)
+    {
+        Assert.False(SessaoConsulta.MexeNoShowplan(script));
+    }
+
     [Fact]
     public void ComoArrumar_UseNoAzure_MandaEscolherOBancoNaLista()
     {

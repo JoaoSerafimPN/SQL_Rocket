@@ -1,6 +1,6 @@
 # Item 1.2 — Conexão marcada como Produção, Homologação ou Desenvolvimento
 
-Situação: **tarefas 1 a 9 e correções R1 a R4 e R6 implementadas; faltam R7, R8 e a tarefa 10** (seção 8).
+Situação: **tarefas 1 a 9 e correções R1 a R4 e R6 a R8 implementadas; falta a tarefa 10** (seção 8).
 Ponto de partida conferido: build em Release sem erros e 261 testes passando.
 
 ## 1. Objetivo e critério de pronto
@@ -415,7 +415,7 @@ Obrigatórias, uma por vez, nesta ordem:
   - Dependência: nenhuma.
   - Aceite: testes param com 942, 927 e 102 quando o banco não mudou; seguem com 208 quando o banco mudou para o do `USE`, com
     `[vendas]` contra `Vendas`, com `USE HINT` e em lote sem `USE`; os testes atuais de 911, 916, 40508 e `GO n` passam.
-- [ ] **R8. `[sonnet]` "Plano estimado" recusa script que mexe em `SHOWPLAN_XML`** (P2)
+- [x] **R8. `[sonnet]` "Plano estimado" recusa script que mexe em `SHOWPLAN_XML`** (P2)
   - Em `ComandarAsync`, com `somentePlano`, antes de abrir a conexão: se houver a palavra `SHOWPLAN_XML` fora de texto e de
     comentário (`LeitorTSql.LerTokens`), lançar `InvalidOperationException` com "Tire o SET SHOWPLAN_XML do script: o Plano
     estimado já faz isso. Nada foi executado.". A tela já mostra a mensagem. A checagem fica num método estático, para o teste.
