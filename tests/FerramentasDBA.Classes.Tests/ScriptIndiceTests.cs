@@ -1,0 +1,198 @@
+using FerramentasDBA.Classes.Infraestrutura;
+using FerramentasDBA.Classes.Models;
+using Xunit;
+
+namespace FerramentasDBA.Classes.Tests;
+
+public class ScriptIndiceTests
+{
+    private static DefinicaoIndice Indice(string esquema = "dbo", string tabela = "Cliente", string nome = "IX_A") => new()
+    {
+        Esquema = esquema,
+        Tabela = tabela,
+        Nome = nome,
+        Tipo = "NONCLUSTERED",
+        Colunas = new ColunaIndiceDto[] { new() { Nome = "Data" } },
+        Compressao = "NONE",
+        Filegroup = "PRIMARY"
+    };
+
+    [Theory]
+    [InlineData("auditoria", "Log", "[auditoria].[Log]")]
+    [InlineData("dbo", "Minha.Tabela", "[dbo].[Minha.Tabela]")]
+    public void Scripts_UsamEsquemaETabelaDaDefinicao(string esquema, string tabela, string esperado)
+    {
+        var indice = Indice(esquema, tabela);
+        var restricao = indice with { RestricaoUnica = true, Unico = true };
+
+        Assert.Equal($"DROP INDEX [IX_A] ON {esperado};", ScriptIndice.MontarExclusao(indice));
+        Assert.Equal($"ALTER TABLE {esperado} DROP CONSTRAINT [IX_A];", ScriptIndice.MontarExclusao(restricao));
+        Assert.Equal($"CREATE NONCLUSTERED INDEX [IX_A] ON {esperado} ([Data] ASC)\nON [PRIMARY];",
+            ScriptIndice.MontarRecriacao(indice));
+        Assert.Equal($"ALTER TABLE {esperado} ADD CONSTRAINT [IX_A] UNIQUE NONCLUSTERED ([Data] ASC)\nON [PRIMARY];",
+            ScriptIndice.MontarRecriacao(restricao));
+    }
+
+    [Fact]
+    public void Scripts_EscapamColcheteNoNome()
+    {
+        var indice = Indice("a]b", "t]", "i]x");
+
+        Assert.Equal("DROP INDEX [i]]x] ON [a]]b].[t]]];", ScriptIndice.MontarExclusao(indice));
+        Assert.StartsWith("CREATE NONCLUSTERED INDEX [i]]x] ON [a]]b].[t]]] (", ScriptIndice.MontarRecriacao(indice));
+    }
+
+    [Fact]
+    public void Recriacao_ComTodasAsOpcoesJuntas()
+    {
+        var indice = Indice() with
+        {
+            Unico = true,
+            Colunas = new ColunaIndiceDto[] { new() { Nome = "Nome", Descendente = true }, new() { Nome = "Id" } },
+            Incluidas = new[] { "Data", "Cod" },
+            Filtro = "([Id]>(0))",
+            PadIndex = true,
+            FillFactor = 80,
+            IgnorarChaveDuplicada = true,
+            SemRecalculoEstatistica = true,
+            BloqueioDeLinha = false,
+            BloqueioDePagina = false,
+            OtimizarChaveSequencial = true,
+            Compressao = "PAGE",
+            Filegroup = "INDICES"
+        };
+
+        Assert.Equal(
+            "CREATE UNIQUE NONCLUSTERED INDEX [IX_A] ON [dbo].[Cliente] ([Nome] DESC, [Id] ASC)\n" +
+            "INCLUDE ([Data], [Cod])\n" +
+            "WHERE ([Id]>(0))\n" +
+            "WITH (PAD_INDEX = ON, FILLFACTOR = 80, IGNORE_DUP_KEY = ON, STATISTICS_NORECOMPUTE = ON, " +
+            "ALLOW_ROW_LOCKS = OFF, ALLOW_PAGE_LOCKS = OFF, OPTIMIZE_FOR_SEQUENTIAL_KEY = ON, DATA_COMPRESSION = PAGE)\n" +
+            "ON [INDICES];",
+            ScriptIndice.MontarRecriacao(indice));
+        Assert.Empty(ScriptIndice.MotivosParaRecusar(indice));
+    }
+
+    [Fact]
+    public void Recriacao_DeChavePrimaria_LevaAsOpcoesSemIncludeNemWhere()
+    {
+        var indice = Indice() with { Tipo = "CLUSTERED", ChavePrimaria = true, Unico = true, FillFactor = 90 };
+
+        Assert.Equal(
+            "ALTER TABLE [dbo].[Cliente] ADD CONSTRAINT [IX_A] PRIMARY KEY CLUSTERED ([Data] ASC)\nWITH (FILLFACTOR = 90)\nON [PRIMARY];",
+            ScriptIndice.MontarRecriacao(indice));
+    }
+
+    public static TheoryData<string> Opcoes => new()
+    {
+        "PAD_INDEX = ON", "FILLFACTOR = 70", "IGNORE_DUP_KEY = ON", "STATISTICS_NORECOMPUTE = ON",
+        "ALLOW_ROW_LOCKS = OFF", "ALLOW_PAGE_LOCKS = OFF", "OPTIMIZE_FOR_SEQUENTIAL_KEY = ON",
+        "DATA_COMPRESSION = ROW", "DATA_COMPRESSION = PAGE", "ON [OUTRO]"
+    };
+
+    [Theory]
+    [MemberData(nameof(Opcoes))]
+    public void Recriacao_RepeteCadaOpcaoEmSeparado(string opcao)
+    {
+        var indice = opcao switch
+        {
+            "PAD_INDEX = ON" => Indice() with { PadIndex = true },
+            "FILLFACTOR = 70" => Indice() with { FillFactor = 70 },
+            "IGNORE_DUP_KEY = ON" => Indice() with { IgnorarChaveDuplicada = true },
+            "STATISTICS_NORECOMPUTE = ON" => Indice() with { SemRecalculoEstatistica = true },
+            "ALLOW_ROW_LOCKS = OFF" => Indice() with { BloqueioDeLinha = false },
+            "ALLOW_PAGE_LOCKS = OFF" => Indice() with { BloqueioDePagina = false },
+            "OPTIMIZE_FOR_SEQUENTIAL_KEY = ON" => Indice() with { OtimizarChaveSequencial = true },
+            "DATA_COMPRESSION = ROW" => Indice() with { Compressao = "ROW" },
+            "DATA_COMPRESSION = PAGE" => Indice() with { Compressao = "PAGE" },
+            _ => Indice() with { Filegroup = "OUTRO" }
+        };
+
+        var script = ScriptIndice.MontarRecriacao(indice);
+
+        Assert.Contains(opcao, script);
+        // Nada além da opção pedida: o padrão não é escrito.
+        Assert.Equal(opcao.StartsWith("ON ", StringComparison.Ordinal) ? 0 : 1, script.Split("WITH (").Length - 1);
+        Assert.DoesNotContain(",", script);
+    }
+
+    public static TheoryData<string> Situacoes => new()
+    {
+        "tipo", "sem colunas", "particionado", "desabilitado", "outro desabilitado", "hipotético", "ajuste automático",
+        "XML_COMPRESSION", "SUPPRESS_MESSAGES", "amostra", "descrição", "view indexada", "FILESTREAM", "memória",
+        "compressão não lida", "compressão columnstore", "filegroup"
+    };
+
+    [Theory]
+    [MemberData(nameof(Situacoes))]
+    public void MotivosParaRecusar_CadaSituacaoQueSeriaPerdida(string situacao)
+    {
+        var clustered = Indice() with { Tipo = "CLUSTERED" };
+        var indice = situacao switch
+        {
+            "tipo" => Indice() with { Tipo = "NONCLUSTERED COLUMNSTORE" },
+            "sem colunas" => Indice() with { Colunas = Array.Empty<ColunaIndiceDto>() },
+            "particionado" => Indice() with { Particionado = true },
+            "desabilitado" => Indice() with { Desabilitado = true },
+            "outro desabilitado" => clustered with { OutroIndiceDesabilitado = true },
+            "hipotético" => Indice() with { Hipotetico = true },
+            "ajuste automático" => Indice() with { CriadoPeloAjusteAutomatico = true },
+            "XML_COMPRESSION" => Indice() with { CompressaoXml = true },
+            "SUPPRESS_MESSAGES" => Indice() with { SuprimeAvisoDeDuplicada = true },
+            "amostra" => Indice() with { AmostraFixaNaEstatistica = true },
+            "descrição" => Indice() with { TemDescricao = true },
+            "view indexada" => clustered with { EmViewIndexada = true },
+            "FILESTREAM" => clustered with { TabelaComFilestream = true },
+            "memória" => Indice() with { TabelaEmMemoria = true },
+            "compressão não lida" => Indice() with { Compressao = null },
+            "compressão columnstore" => Indice() with { Compressao = "COLUMNSTORE" },
+            _ => Indice() with { Filegroup = null }
+        };
+
+        Assert.Single(ScriptIndice.MotivosParaRecusar(indice));
+    }
+
+    [Fact]
+    public void MotivosParaRecusar_NonclusteredNaoEhRecusadoPeloQueSoAfetaOClustered() =>
+        Assert.Empty(ScriptIndice.MotivosParaRecusar(
+            Indice() with { OutroIndiceDesabilitado = true, EmViewIndexada = true, TabelaComFilestream = true }));
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)] // índice único comum também pode ser alvo de chave estrangeira
+    public void MotivosParaRecusar_UsadoPorChaveEstrangeira(bool chavePrimaria, bool restricaoUnica)
+    {
+        var indice = Indice() with
+        {
+            Unico = true,
+            ChavePrimaria = chavePrimaria,
+            RestricaoUnica = restricaoUnica,
+            ChavesEstrangeiras = new ChaveEstrangeiraDependente[] { new("FK_Filha", "[vendas].[Filha]") }
+        };
+
+        var motivo = Assert.Single(ScriptIndice.MotivosParaRecusar(indice));
+        Assert.Contains("FK_Filha", motivo);
+        Assert.Contains("[vendas].[Filha]", motivo);
+    }
+
+    [Fact]
+    public void Lote_RecriaTodoIndiceExcluidoUmaVezESoEles()
+    {
+        var comum = Indice(nome: "IX_Comum");
+        var clustered = Indice(nome: "PK_C") with { Tipo = "CLUSTERED", ChavePrimaria = true };
+        var unico = Indice(nome: "UQ_U") with { RestricaoUnica = true };
+
+        var lote = ScriptIndice.MontarLoteCollation(new[] { comum, clustered, unico }, "ALTER COLUMN;");
+
+        var esperado = string.Join("\n",
+            ScriptIndice.MontarExclusao(comum), ScriptIndice.MontarExclusao(unico), ScriptIndice.MontarExclusao(clustered),
+            "ALTER COLUMN;",
+            ScriptIndice.MontarRecriacao(clustered), ScriptIndice.MontarRecriacao(comum), ScriptIndice.MontarRecriacao(unico));
+        Assert.Equal(esperado, lote);
+    }
+
+    [Fact]
+    public void Lote_SemIndice_SoAlteraAColuna() =>
+        Assert.Equal("ALTER COLUMN;", ScriptIndice.MontarLoteCollation(Array.Empty<DefinicaoIndice>(), "ALTER COLUMN;"));
+}
