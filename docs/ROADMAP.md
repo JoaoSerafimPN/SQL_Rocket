@@ -17,14 +17,19 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
 
 ## Etapa 1 — Fechar a versão 1.1
 
-- [ ] **1.1 Testar o editor num SQL Server de homologação.** Roteiro no fim deste arquivo.
+- [x] **1.1 Testar o editor num SQL Server de homologação.** Roteiro no fim deste arquivo.
   Fazer antes de qualquer outra coisa: a execução ainda não rodou contra um servidor real.
+  *Testado pelo João na máquina dele (localhost) em 31/12/2026: funcionou para autocompletar, "Como
+  arrumar", Desfazer na transação, confirmação do DELETE sem WHERE e Cancelar.*
 - [x] **1.2 Conexão marcada como Produção, Homologação ou Desenvolvimento.** Campo em
   `ConexaoSalvaDto` e na tela de login. Em Produção: faixa vermelha no topo e, nas operações
   destrutivas (restore, shrink, exclusão em lote, collation, comando crítico no editor),
   digitar o nome do banco para confirmar.
 - [ ] **1.3 Versão 1.1.0:** atualizar os dois `.csproj`, `installer/Product.wxs`, a tela Sobre e
   o manual; gerar o instalador e publicar em Releases no GitHub.
+  - *Conferir antes de gerar o instalador (testes do editor que ainda não foram feitos):* tabela
+    `#temporária` entre execuções; limite de 1.000 linhas; "Somente leitura"; plano estimado e plano
+    real; fechar com transação aberta; Azure SQL.
 - [ ] **1.4 Comparador: ambiente do servidor de destino.** Marcar também o ambiente do servidor de
   destino no Comparador e pedir o nome do banco antes de aplicar em Produção.
 
