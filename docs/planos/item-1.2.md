@@ -94,7 +94,7 @@ Cuidados na implementação:
 
 Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.cs` e nunca rodam em paralelo.
 
-- [ ] **1. `[sonnet]` Classificação da conexão e regra de confirmação**
+- [x] **1. `[sonnet]` Classificação da conexão e regra de confirmação**
   - Criar o enum `ClassificacaoConexao` (D1). Acrescentar a propriedade `Classificacao` em `ConexaoSalvaDto` e em
     `ConnectionSettings`; nesta última, também `bool EhProducao`.
   - Criar `ConfirmacaoBanco.NomeConfere(string? banco, string? digitado)`: falso se o banco for vazio; compara com

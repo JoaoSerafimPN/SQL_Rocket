@@ -40,4 +40,7 @@ public sealed class ConexaoSalvaDto
 
     /// <summary>Repete a escolha da caixa "Confiar no certificado do servidor".</summary>
     public bool ConfiarCertificadoServidor { get; set; }
+
+    /// <summary>Ambiente marcado pelo usuário. Ausente nas conexões salvas por versões antigas.</summary>
+    public ClassificacaoConexao Classificacao { get; set; }
 }

@@ -48,4 +48,10 @@ public sealed class ConnectionSettings
     /// usuário marcar/desmarcar à mão — ver Login_SQL.
     /// </summary>
     public bool ConfiarCertificadoServidor { get; set; }
+
+    /// <summary>Ambiente marcado no login (não confundir com <see cref="Ambiente"/>: local ou Azure).</summary>
+    public ClassificacaoConexao Classificacao { get; set; }
+
+    /// <summary>Em Produção, operação destrutiva exige digitar o nome do banco.</summary>
+    public bool EhProducao => Classificacao == ClassificacaoConexao.Producao;
 }
