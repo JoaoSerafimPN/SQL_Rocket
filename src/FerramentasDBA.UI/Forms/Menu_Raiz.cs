@@ -1973,13 +1973,14 @@ public partial class Menu_Raiz : Form
     /// (Destino). Mesmo padrão de tela de "Comparador &gt; Índices" — pedido
     /// do usuário, sem script fornecido — T-SQL próprio (ver
     /// <see cref="Modulo_Comparador.CompararBancosAsync"/>/
+    /// <see cref="Modulo_Comparador.PrepararAplicacaoBancosAsync"/>/
     /// <see cref="Modulo_Comparador.AplicarBancosAsync"/>).
     /// </summary>
     /// <remarks>
     /// Decisões tomadas com o usuário antes de implementar: (1) "igual"/
     /// "diferente" considera tipo, tamanho/precisão, nulidade e IDENTITY
-    /// (não considera DEFAULT/collation/constraints — ver comentário em
-    /// <see cref="Modulo_Comparador.CompararBancosAsync"/>); (2) quando uma
+    /// (DEFAULT e constraints não são comparados; collation, MASKED e SPARSE aparecem
+    /// só como observação — ver <see cref="ScriptColuna"/>); (2) quando uma
     /// tabela inteira está ausente do lado que recebe a aplicação, o
     /// "Aplicar" cria a tabela inteira com TODAS as colunas de origem —
     /// nunca uma tabela parcial, mesmo que só uma coluna dela tenha sido
@@ -2010,7 +2011,8 @@ public partial class Menu_Raiz : Form
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "NomeColuna", HeaderText = "Coluna", DataPropertyName = "NomeColuna", Width = 160 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Status", HeaderText = "Status", DataPropertyName = "Status", Width = 130 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "DescricaoOrigem", HeaderText = "Definição na Origem", DataPropertyName = "DescricaoOrigem", Width = 240 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "DescricaoDestino", HeaderText = "Definição no Destino", DataPropertyName = "DescricaoDestino", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "DescricaoDestino", HeaderText = "Definição no Destino", DataPropertyName = "DescricaoDestino", Width = 240 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Observacao", HeaderText = "Observação", DataPropertyName = "Observacao", MinimumWidth = 260, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
 
         // ---- Topo: seleção dos dois bancos a comparar ----
         var pnlTopo = new Panel { Dock = DockStyle.Top, Height = 218 };
@@ -2161,7 +2163,8 @@ public partial class Menu_Raiz : Form
                 var ausentes = resultadoAtual.Count(r => r.Status.StartsWith("Ausente", StringComparison.Ordinal));
                 var iguais = resultadoAtual.Count - diferentes - ausentes;
                 lblStatus.Text = $"{resultadoAtual.Count} coluna(s) comparada(s): {iguais} igual(is), {diferentes} diferente(s), {ausentes} ausente(s) — {DateTime.Now:HH:mm:ss}.";
-                AtualizarResumoComparacao(lblResumoTotal, lblResumoIguais, lblResumoDiferentes, lblResumoAusentes, resultadoAtual.Count, iguais, diferentes, ausentes, "colunas");
+                AtualizarResumoComparacao(lblResumoTotal, lblResumoIguais, lblResumoDiferentes, lblResumoAusentes, resultadoAtual.Count, iguais, diferentes, ausentes, "colunas",
+                    resultadoAtual.Count(r => r.CollationDiferente));
                 SetBotoesAplicar(resultadoAtual.Count > 0);
             }
             catch (Exception ex)
@@ -2255,6 +2258,7 @@ public partial class Menu_Raiz : Form
 
             // Lidos uma vez, antes da pergunta: o que foi confirmado é o que se aplica.
             var (bancoOrigem, conexaoDestino, bancoDestino) = (bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual);
+            const string UsarTelaDeCollation = "O Aplicar não muda a collation de coluna que já existe; use a tela de Collation.";
 
             List<ComparacaoColunaDto> linhas;
             if (apenasSelecionado)
@@ -2266,7 +2270,10 @@ public partial class Menu_Raiz : Form
                 }
                 if (linhaSelecionada.Status == "Igual")
                 {
-                    MessageBox.Show(this, "Esta coluna já está igual nos dois bancos — nada para aplicar.", "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    var texto = linhaSelecionada.CollationDiferente
+                        ? $"Nada para aplicar: só a collation é diferente. {UsarTelaDeCollation}"
+                        : "Esta coluna já está igual nos dois bancos — nada para aplicar.";
+                    MessageBox.Show(this, texto, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 linhas = new List<ComparacaoColunaDto> { linhaSelecionada };
@@ -2276,44 +2283,81 @@ public partial class Menu_Raiz : Form
                 linhas = resultadoAtual.Where(r => r.Status != "Igual").ToList();
                 if (linhas.Count == 0)
                 {
-                    MessageBox.Show(this, "Não há colunas diferentes ou ausentes para aplicar.", "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    var indicacao = resultadoAtual.Any(r => r.CollationDiferente) ? $"\n\n{UsarTelaDeCollation}" : string.Empty;
+                    MessageBox.Show(this, $"Não há colunas diferentes ou ausentes para aplicar.{indicacao}", "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
             }
 
             var direcaoTexto = origemParaDestino ? "Origem → Destino" : "Destino → Origem";
-            if (!ConfirmarAplicacaoComparador(origemParaDestino, conexaoDestino, bancoOrigem, bancoDestino,
-                $"Confirma aplicar {linhas.Count} coluna(s) no sentido \"{direcaoTexto}\"?\n\n" +
-                "Se a tabela inteira não existir no lado que recebe a aplicação, ela é criada por " +
-                "completo (com todas as colunas de origem). Se já existir, cada coluna recebe um " +
-                "ADD COLUMN (se estava ausente) ou ALTER COLUMN (se a definição divergia) — em " +
-                "tabelas grandes/com dados isso pode falhar ou levar tempo. Uma coluna NOT NULL de " +
-                "data/hora adicionada numa tabela que já tem linhas recebe automaticamente a data/hora " +
-                "atual (GETDATE()) como valor de preenchimento; para os demais tipos NOT NULL sem " +
-                "DEFAULT, o ADD falha nesse caso (ver aviso de limitações na tela de Sobre)."))
+
+            void Religar()
             {
-                return;
+                Cursor = Cursors.Default;
+                btnComparar.Enabled = true;
+                SetBotoesAplicar(true);
             }
 
             btnComparar.Enabled = false;
             SetBotoesAplicar(false);
             Cursor = Cursors.WaitCursor;
+            AplicacaoComparadorDto plano;
             try
             {
-                var plano = await _moduloComparador.PrepararAplicacaoBancosAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
-                await _moduloComparador.AplicarBancosAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino, plano);
-                lblStatus.Text = $"{linhas.Count} coluna(s) aplicada(s) ({direcaoTexto}) em {DateTime.Now:HH:mm:ss}. Atualizando comparação...";
+                plano = await _moduloComparador.PrepararAplicacaoBancosAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
             }
             catch (Exception ex)
             {
-                Cursor = Cursors.Default;
-                btnComparar.Enabled = true;
-                SetBotoesAplicar(true);
+                Religar();
+                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            Cursor = Cursors.Default;
+
+            var naoAplicados = DescreverNaoAplicados(plano);
+            if (plano.Aplicaveis.Count == 0)
+            {
+                Religar();
+                MessageBox.Show(this, $"Nada para aplicar. Nada foi alterado.\n\n{naoAplicados}".TrimEnd(),
+                    "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            // Numa janela à parte: a pergunta em Produção não rola, e a lista pode ser longa.
+            if (naoAplicados.Length > 0)
+            {
+                MessageBox.Show(this, naoAplicados, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+
+            const int Maximo = 8;
+            // Tabelas novas primeiro, para não ficarem no "e mais".
+            var lista = string.Join("\n", plano.Aplicaveis.OrderByDescending(a => a.StartsWith("Tabela nova", StringComparison.Ordinal))
+                .Take(Maximo).Select(a => $"• {a}"));
+            var resto = plano.Aplicaveis.Count > Maximo ? $"\n... e mais {plano.Aplicaveis.Count - Maximo}." : string.Empty;
+            var avisos = plano.Avisos.Count == 0 ? string.Empty : "\n\nAtenção:\n• " + string.Join("\n• ", plano.Avisos);
+            if (!ConfirmarAplicacaoComparador(origemParaDestino, conexaoDestino, bancoOrigem, bancoDestino,
+                $"Confirma aplicar {plano.Aplicaveis.Count} alteração(ões) no sentido \"{direcaoTexto}\"?\n\n{lista}{resto}\n\n" +
+                $"{UsarTelaDeCollation} Em tabelas grandes ou com dados, o comando pode falhar ou levar tempo." + avisos))
+            {
+                Religar();
+                return;
+            }
+
+            Cursor = Cursors.WaitCursor;
+            var resumo = $"{plano.Aplicaveis.Count} alteração(ões) aplicada(s) ({direcaoTexto}), {plano.Recusados.Count} recusada(s)";
+            try
+            {
+                await _moduloComparador.AplicarBancosAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino, plano);
+                lblStatus.Text = $"{resumo} em {DateTime.Now:HH:mm:ss}. Atualizando comparação...";
+            }
+            catch (Exception ex)
+            {
+                Religar();
                 MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
             await ExecutarComparacaoAsync(bancoOrigem, conexaoDestino, bancoDestino);
+            lblStatus.Text = $"{resumo}. {lblStatus.Text}";
         }
 
         async Task CarregarBancosAsync()
@@ -10998,12 +11042,17 @@ public partial class Menu_Raiz : Form
     /// <summary>Preenche o painel de <see cref="CriarPainelResumoComparacao"/> depois de uma comparação bem-sucedida.</summary>
     private static void AtualizarResumoComparacao(
         Label lblTotal, Label lblIguais, Label lblDiferentes, Label lblAusentes,
-        int total, int iguais, int diferentes, int ausentes, string nomeItemPlural)
+        int total, int iguais, int diferentes, int ausentes, string nomeItemPlural, int collationsDiferentes = 0)
     {
         if (total == 0)
         {
             lblTotal.Text = $"Nenhum(a) {nomeItemPlural} encontrado(a).";
             lblTotal.ForeColor = CorTextoSecundario;
+        }
+        else if (diferentes == 0 && ausentes == 0 && collationsDiferentes > 0)
+        {
+            lblTotal.Text = $"Estrutura igual, {collationsDiferentes} collation(s) diferente(s)";
+            lblTotal.ForeColor = CorTitulo;
         }
         else if (diferentes == 0 && ausentes == 0)
         {
@@ -11017,7 +11066,8 @@ public partial class Menu_Raiz : Form
         }
 
         lblIguais.Text = $"{iguais} igual(is)";
-        lblDiferentes.Text = $"{diferentes} diferente(s)";
+        lblDiferentes.Text = $"{diferentes} diferente(s)" +
+            (collationsDiferentes > 0 ? $" — {collationsDiferentes} collation(s) diferente(s)" : string.Empty);
         lblAusentes.Text = $"{ausentes} ausente(s)";
     }
 

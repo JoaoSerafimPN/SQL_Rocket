@@ -1,3 +1,5 @@
+using FerramentasDBA.Classes.Infraestrutura;
+
 namespace FerramentasDBA.Classes.Models;
 
 /// <summary>
@@ -22,6 +24,8 @@ public sealed class ComparacaoColunaDto
 
     /// <summary>Collation diferente, MASKED e SPARSE; vazio quando não há nada a dizer.</summary>
     public string Observacao { get; set; } = string.Empty;
+
+    public bool CollationDiferente => ScriptColuna.CollationDiferente(DefinicaoOrigem, DefinicaoDestino);
 
     /// <summary>Definição completa da coluna na Origem — null quando "Ausente na Origem".</summary>
     public ColunaTabelaDto? DefinicaoOrigem { get; set; }

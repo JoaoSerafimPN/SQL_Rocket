@@ -110,11 +110,15 @@ public static class ScriptColuna
     public static bool Iguais(ColunaTabelaDto a, ColunaTabelaDto b) =>
         MesmoTipo(a, b) && a.Nulavel == b.Nulavel && a.IsIdentity == b.IsIdentity;
 
+    /// <summary>A coluna é texto nos dois lados, com collations diferentes.</summary>
+    public static bool CollationDiferente(ColunaTabelaDto? origem, ColunaTabelaDto? destino) =>
+        origem?.Collation is { } a && destino?.Collation is { } b && !Mesmo(a, b);
+
     /// <summary>Texto da coluna "Observação" da grade; vazio quando não há nada a dizer.</summary>
     public static string Observacao(ColunaTabelaDto? origem, ColunaTabelaDto? destino)
     {
         var partes = new List<string>();
-        if (origem?.Collation is { } a && destino?.Collation is { } b && !Mesmo(a, b))
+        if (CollationDiferente(origem, destino))
         {
             partes.Add("Collation diferente (o Aplicar não muda)");
         }
