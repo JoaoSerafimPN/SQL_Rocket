@@ -92,7 +92,7 @@ public class ScriptColunaTests
             "CREATE TABLE [dbo].[Inteira] (\n    [Id] [int] IDENTITY(1,1) NOT NULL,\n" +
             "    [Nome] [varchar](MAX) COLLATE Latin1_General_CS_AS NOT NULL\n);", plano.Lote);
         Assert.Equal(new[] { "Tabela nova dbo.Inteira (2 coluna(s))" }, plano.Aplicaveis);
-        Assert.Contains(plano.Avisos, x => x.StartsWith("Tabela nova sai só com as colunas"));
+        Assert.Contains(plano.Avisos, x => x.StartsWith("Coluna e tabela novas saem sem"));
     }
 
     [Fact]
@@ -201,6 +201,9 @@ public class ScriptColunaTests
     [InlineData("is_filestream", true, "FILESTREAM")]
     [InlineData("is_column_set", true, "conjunto de colunas esparsas")]
     [InlineData("xml_collection_id", 65537, "XML com esquema")]
+    [InlineData("is_rowguidcol", true, "ROWGUIDCOL")]
+    [InlineData("nao_replica_", true, "NOT FOR REPLICATION")]
+    [InlineData("tipo_do_usuario_", true, "tipo criado pelo usuário")]
     public void OutroRecurso_RecusaNosDoisLados(string colunaDoCatalogo, object valor, string esperado)
     {
         var recursos = ScriptColuna.OutrosRecursos(new Dictionary<string, object?> { [colunaDoCatalogo] = valor });
@@ -221,8 +224,51 @@ public class ScriptColunaTests
             ["encryption_type"] = null,
             ["is_filestream"] = false,
             ["is_column_set"] = false,
-            ["xml_collection_id"] = 0
+            ["xml_collection_id"] = 0,
+            ["is_rowguidcol"] = false,
+            ["nao_replica_"] = null,
+            ["tipo_do_usuario_"] = false
         }));
+
+    [Theory]
+    [InlineData("is_rowguidcol", "ROWGUIDCOL")]
+    [InlineData("nao_replica_", "NOT FOR REPLICATION")]
+    [InlineData("tipo_do_usuario_", "tipo criado pelo usuário")]
+    public void RecursoQueSeriaPerdido_RecusaColunaNovaETabelaNovaInteira(string colunaDoCatalogo, string esperado)
+    {
+        var recursos = ScriptColuna.OutrosRecursos(new Dictionary<string, object?> { [colunaDoCatalogo] = true });
+        var id = Numero("Id", "Inteira");
+        var guia = Numero("Guia", "Inteira") with { Recursos = recursos };
+
+        var coluna = Aplicar(Numero("Guia") with { Recursos = recursos }, null);
+        var tabela = ScriptColuna.Planejar(new[] { Linha(id, null) }, new[] { id, guia }, Array.Empty<ColunaTabelaDto>(), true);
+
+        Assert.Empty(coluna.Lote);
+        Assert.Contains(esperado, Assert.Single(Assert.Single(coluna.Recusados).Motivos));
+        Assert.Empty(tabela.Lote);
+        var recusada = Assert.Single(tabela.Recusados);
+        Assert.Equal("dbo.Inteira (tabela nova)", recusada.Item);
+        Assert.Contains(esperado, Assert.Single(recusada.Motivos));
+    }
+
+    [Fact]
+    public void Observacao_MostraORecursoEOLado_MesmoEmColunaIgual()
+    {
+        var comum = Numero("Taxa");
+        var doTipo = comum with { Recursos = new[] { "é de um tipo criado pelo usuário" } };
+
+        Assert.True(ScriptColuna.Iguais(doTipo, doTipo));
+        Assert.Equal("na origem e no destino: é de um tipo criado pelo usuário", ScriptColuna.Observacao(doTipo, doTipo));
+        Assert.Equal("na origem: é de um tipo criado pelo usuário", ScriptColuna.Observacao(doTipo, comum));
+        Assert.Equal("no destino: é de um tipo criado pelo usuário", ScriptColuna.Observacao(null, doTipo));
+    }
+
+    [Fact]
+    public void ColunaNova_AvisaOQueNaoVai_AlterColumnNao()
+    {
+        Assert.Contains(Aplicar(Texto(), null).Avisos, x => x.StartsWith("Coluna e tabela novas saem sem"));
+        Assert.DoesNotContain(Aplicar(Texto(tamanho: 80), Texto(tamanho: 50)).Avisos, x => x.StartsWith("Coluna e tabela novas"));
+    }
 
     [Fact]
     public void TipoQueNaoAceitaCollate_RecusaSoQuandoEOLadoCopiado()
@@ -356,10 +402,16 @@ public class ScriptColunaTests
         var hora = Modulo_Comparador.LerColuna(linha, mascara: false);
         linha["tipo_"] = "Apelido";
         linha["tipo_do_usuario_"] = true;
+        linha["is_sparse"] = false;
 
         Assert.Equal("nvarchar(20) COLLATE Latin1_General_BIN2 NULL MASKED SPARSE", texto.Resumo);
         Assert.False(texto.SemCollate);
         Assert.Equal((byte)3, hora.Escala);
+        var doUsuario = Modulo_Comparador.LerColuna(linha, mascara: false);
+        Assert.False(doUsuario.SemCollate);
+        Assert.Single(ScriptColuna.Motivos(doUsuario, null));
+        linha["tipo_"] = "sysname";
+        linha["tipo_do_usuario_"] = false;
         Assert.True(Modulo_Comparador.LerColuna(linha, mascara: false).SemCollate);
     }
 }

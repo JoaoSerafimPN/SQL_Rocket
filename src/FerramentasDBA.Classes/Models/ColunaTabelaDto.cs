@@ -37,7 +37,7 @@ public sealed record ColunaTabelaDto
 
     public bool Sparse { get; init; }
 
-    /// <summary>Tipo criado pelo usuário ou sysname: não aceita COLLATE.</summary>
+    /// <summary>Tipo sysname: não aceita COLLATE.</summary>
     public bool SemCollate { get; init; }
 
     /// <summary>O que os comandos do Comparador não sabem copiar (cada item é um motivo de recusa).</summary>

@@ -421,11 +421,13 @@ public class Modulo_Comparador
         // "c.*" e coluna procurada pelo nome: sys.columns ganha colunas a cada versão, e
         // citar uma que não existe dá erro no servidor antigo.
         var linhas = await Modulo_Indices.LerLinhasAsync(conexao,
-            "SELECT S.name AS esquema_, T.name AS tabela_, TY.name AS tipo_, TY.is_user_defined AS tipo_do_usuario_, C.* " +
+            "SELECT S.name AS esquema_, T.name AS tabela_, TY.name AS tipo_, TY.is_user_defined AS tipo_do_usuario_, " +
+            "IC.is_not_for_replication AS nao_replica_, C.* " +
             "FROM sys.columns AS C " +
             "JOIN sys.tables AS T ON T.object_id = C.object_id " +
             "JOIN sys.schemas AS S ON S.schema_id = T.schema_id " +
             "JOIN sys.types AS TY ON TY.user_type_id = C.user_type_id " +
+            "LEFT JOIN sys.identity_columns AS IC ON IC.object_id = C.object_id AND IC.column_id = C.column_id " +
             "WHERE T.is_ms_shipped = 0 " +
             "ORDER BY S.name, T.name, C.column_id;", ct);
 
@@ -465,7 +467,7 @@ public class Modulo_Comparador
             Collation = linha.GetValueOrDefault("collation_name") as string,
             Mascara = mascara,
             Sparse = linha.GetValueOrDefault("is_sparse") is { } sparse && Convert.ToBoolean(sparse),
-            SemCollate = Tipo("sysname") || Convert.ToBoolean(linha["tipo_do_usuario_"]),
+            SemCollate = Tipo("sysname"),
             Recursos = ScriptColuna.OutrosRecursos(linha)
         };
     }

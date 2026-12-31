@@ -82,6 +82,21 @@ public static class ScriptColuna
             recursos.Add("é XML com esquema");
         }
 
+        if (Sim("is_rowguidcol"))
+        {
+            recursos.Add("é ROWGUIDCOL");
+        }
+
+        if (Sim("nao_replica_"))
+        {
+            recursos.Add("tem IDENTITY NOT FOR REPLICATION");
+        }
+
+        if (Sim("tipo_do_usuario_"))
+        {
+            recursos.Add("é de um tipo criado pelo usuário, e a definição do tipo pode ser diferente em cada banco");
+        }
+
         return recursos;
     }
 
@@ -133,6 +148,18 @@ public static class ScriptColuna
 
         Onde("MASKED", origem?.Mascara == true, destino?.Mascara == true);
         Onde("SPARSE", origem?.Sparse == true, destino?.Sparse == true);
+
+        // Os recursos são frases ("é uma coluna calculada"): o lado vai na frente.
+        var naOrigem = origem?.Recursos ?? Array.Empty<string>();
+        var noDestino = destino?.Recursos ?? Array.Empty<string>();
+        foreach (var recurso in naOrigem.Union(noDestino))
+        {
+            var lado = !noDestino.Contains(recurso) ? "na origem"
+                : !naOrigem.Contains(recurso) ? "no destino"
+                : "na origem e no destino";
+            partes.Add($"{lado}: {recurso}");
+        }
+
         return string.Join("; ", partes);
     }
 
@@ -155,7 +182,7 @@ public static class ScriptColuna
 
         if (fonte.Collation is not null && fonte.SemCollate)
         {
-            motivos.Add("no lado copiado, é texto de tipo criado pelo usuário ou sysname, que não aceita COLLATE");
+            motivos.Add("no lado copiado, é sysname, que não aceita COLLATE");
         }
 
         if (CollationUsada(fonte, alvo) is { } collation && !IdentificadorSql.NomeCollationValido(collation))
@@ -203,6 +230,7 @@ public static class ScriptColuna
         var tabelasNovas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var soNoAlvo = 0;
         var criaTabela = false;
+        var criaColuna = false;
         var mantemCollation = new List<string>();
         var passaATexto = new List<string>();
         var mudaTipo = new List<string>();
@@ -279,6 +307,7 @@ public static class ScriptColuna
             {
                 comandos.Add(AdicionarColuna(fonte, tabelaNoAlvo[0]));
                 aplicaveis.Add($"Coluna nova {item}");
+                criaColuna = true;
                 if (PreencheComGetDate(fonte))
                 {
                     comGetDate.Add(item);
@@ -309,9 +338,10 @@ public static class ScriptColuna
         Avisar(passaATexto, "Passam a ser texto, com a collation do lado copiado");
         Avisar(mudaTipo, "Mudam de tipo, tamanho ou casas decimais, e o SQL Server pode arredondar ou trocar letras sem avisar");
         Avisar(comGetDate, "As linhas existentes recebem a data/hora atual (GETDATE()) em");
-        if (criaTabela)
+        if (criaTabela || criaColuna)
         {
-            avisos.Add("Tabela nova sai só com as colunas: sem chave, índice, DEFAULT, CHECK nem gatilho, e com IDENTITY começando em 1.");
+            avisos.Add("Coluna e tabela novas saem sem a chave, o índice, o DEFAULT, o CHECK, a descrição e o gatilho do lado copiado, " +
+                "sem as opções da tabela, e o IDENTITY recomeça como (1,1).");
         }
 
         return new AplicacaoComparadorDto

@@ -22,7 +22,7 @@ public sealed class ComparacaoColunaDto
     public string DescricaoOrigem { get; set; } = string.Empty;
     public string DescricaoDestino { get; set; } = string.Empty;
 
-    /// <summary>Collation diferente, MASKED e SPARSE; vazio quando não há nada a dizer.</summary>
+    /// <summary>Collation diferente, MASKED, SPARSE e o que o Aplicar não copia, com o lado; vazio quando não há nada a dizer.</summary>
     public string Observacao { get; set; } = string.Empty;
 
     public bool CollationDiferente => ScriptColuna.CollationDiferente(DefinicaoOrigem, DefinicaoDestino);
