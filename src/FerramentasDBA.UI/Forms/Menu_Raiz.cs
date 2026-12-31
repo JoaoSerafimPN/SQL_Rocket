@@ -11032,7 +11032,6 @@ public partial class Menu_Raiz : Form
         lblAusentes.Text = $"{ausentes} ausente(s)";
     }
 
-    /// <summary>Limpa os contadores e destaca em vermelho o painel de resumo depois de uma comparação que falhou (a mensagem de erro em si já aparece num MessageBox à parte).</summary>
     /// <summary>Volta o quadro de resultado ao estado de antes de comparar.</summary>
     private static void LimparResumoComparacao(Label lblTotal, Label lblIguais, Label lblDiferentes, Label lblAusentes)
     {
@@ -11050,6 +11049,7 @@ public partial class Menu_Raiz : Form
         topo.Height = comparar.Top + 42;
     }
 
+    /// <summary>Limpa os contadores e destaca em vermelho o painel de resumo depois de uma comparação que falhou (a mensagem de erro em si já aparece num MessageBox à parte).</summary>
     private static void LimparResumoComparacaoAposFalha(Label lblTotal, Label lblIguais, Label lblDiferentes, Label lblAusentes)
     {
         lblTotal.Text = "Falha ao comparar.";
