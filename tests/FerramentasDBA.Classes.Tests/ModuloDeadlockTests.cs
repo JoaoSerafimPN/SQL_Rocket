@@ -125,14 +125,10 @@ public class ModuloDeadlockTests
         Assert.Equal("Lock Exclusivo (X) na VD_PEDIDOS", vencedor.BloqueioRetidoDescricao);
         Assert.Equal(string.Empty, vencedor.BloqueioSolicitadoDescricao);
 
-        // SUSPEITA: quem aparece como <waiter> está SOLICITANDO o bloqueio,
-        // e o modo pedido está no próprio <waiter mode="S">. A descrição,
-        // porém, é montada a partir do atributo "mode" do RECURSO
-        // (<keylock mode="X">), então a tela mostra "Lock Exclusivo (X)"
-        // para um processo que na verdade pediu um lock de leitura (S). Na
-        // minha leitura, "Bloqueio Solicitado" deveria usar o mode do
-        // próprio waiter (e "Bloqueio Retido", o do owner).
-        Assert.Equal("Lock Exclusivo (X) na VD_PEDIDOS", vitima.BloqueioSolicitadoDescricao);
+        // Quem aparece como <waiter> está SOLICITANDO: vale o modo pedido
+        // (<waiter mode="S">), não o que já está concedido no recurso
+        // (<keylock mode="X">).
+        Assert.Equal("Lock de Leitura (S) na VD_PEDIDOS", vitima.BloqueioSolicitadoDescricao);
         Assert.Equal(string.Empty, vitima.BloqueioRetidoDescricao);
     }
 

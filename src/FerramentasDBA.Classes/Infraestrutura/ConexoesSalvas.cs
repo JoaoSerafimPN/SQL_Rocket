@@ -46,10 +46,7 @@ public static class ConexoesSalvas
     /// mostrar ao usuário onde os dados dele estão (e para ele poder apagar o
     /// arquivo à mão, se quiser).
     /// </summary>
-    public static string CaminhoArquivo => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "SQL Rocket",
-        "conexoes.json");
+    public static string CaminhoArquivo => Path.Combine(PastaDados.Raiz, "conexoes.json");
 
     /// <summary>
     /// Lê as conexões salvas. Nunca lança: um arquivo inexistente devolve lista

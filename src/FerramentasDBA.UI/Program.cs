@@ -1,3 +1,4 @@
+using FerramentasDBA.Classes.Infraestrutura;
 using FerramentasDBA.UI.Forms;
 
 namespace FerramentasDBA.UI;
@@ -28,24 +29,13 @@ internal static class Program
 
     /// <summary>
     /// Mostra uma falha não tratada em formato legível e grava o detalhe
-    /// técnico num arquivo ao lado do executável, para o suporte conseguir
+    /// técnico na pasta de dados do usuário (ver PastaDados), para o suporte conseguir
     /// investigar depois (a mensagem da tela sozinha raramente basta).
     /// </summary>
     private static void MostrarErroNaoTratado(Exception? excecao)
     {
         var detalhe = excecao?.ToString() ?? "Erro desconhecido (sem detalhes disponíveis).";
-        var caminhoLog = Path.Combine(AppContext.BaseDirectory, "SQLRocket_erros.log");
-
-        try
-        {
-            File.AppendAllText(caminhoLog,
-                $"===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} ====={Environment.NewLine}{detalhe}{Environment.NewLine}{Environment.NewLine}");
-        }
-        catch
-        {
-            // Não conseguir gravar o log não pode virar um segundo erro em
-            // cima do primeiro — segue mostrando a mensagem na tela.
-        }
+        var caminhoLog = PastaDados.RegistrarErro(detalhe);
 
         try
         {
@@ -54,7 +44,9 @@ internal static class Program
                 (excecao?.Message ?? "Sem detalhes disponíveis.") + Environment.NewLine + Environment.NewLine +
                 "Se alguma operação estava em andamento (backup, restore, shrink, exclusão em lote), confirme o " +
                 "estado dela no SQL Server antes de repetir." + Environment.NewLine + Environment.NewLine +
-                $"O detalhe técnico foi gravado em: {caminhoLog}",
+                (caminhoLog is null
+                    ? "Não foi possível gravar o detalhe técnico em arquivo."
+                    : $"O detalhe técnico foi gravado em: {caminhoLog}"),
                 "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         catch

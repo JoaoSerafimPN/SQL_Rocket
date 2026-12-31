@@ -334,8 +334,7 @@ public class Modulo_Deadlock
         {
             foreach (var recursoEl in resourceListEl.Elements())
             {
-                var descricaoRecurso = DescreverRecurso(recursoEl);
-                if (descricaoRecurso is null)
+                if (string.IsNullOrWhiteSpace(recursoEl.Attribute("objectname")?.Value))
                     continue;
 
                 var ownerListEl = recursoEl.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("owner-list", StringComparison.OrdinalIgnoreCase));
@@ -348,7 +347,7 @@ public class Modulo_Deadlock
                         var idProcessoOwner = ownerEl.Attribute("id")?.Value;
                         var processo = processos.FirstOrDefault(p => string.Equals(p.ProcessId, idProcessoOwner, StringComparison.OrdinalIgnoreCase));
                         if (processo is not null && string.IsNullOrEmpty(processo.BloqueioRetidoDescricao))
-                            processo.BloqueioRetidoDescricao = descricaoRecurso;
+                            processo.BloqueioRetidoDescricao = DescreverRecurso(recursoEl, ownerEl);
                     }
                 }
 
@@ -359,7 +358,7 @@ public class Modulo_Deadlock
                         var idProcessoWaiter = waiterEl.Attribute("id")?.Value;
                         var processo = processos.FirstOrDefault(p => string.Equals(p.ProcessId, idProcessoWaiter, StringComparison.OrdinalIgnoreCase));
                         if (processo is not null && string.IsNullOrEmpty(processo.BloqueioSolicitadoDescricao))
-                            processo.BloqueioSolicitadoDescricao = descricaoRecurso;
+                            processo.BloqueioSolicitadoDescricao = DescreverRecurso(recursoEl, waiterEl);
                     }
                 }
             }
@@ -555,18 +554,19 @@ public class Modulo_Deadlock
     }
 
     /// <summary>
-    /// Formata um nó de recurso (keylock/objectlock/pagelock/ridlock/...)
-    /// como "Lock de Leitura (S) na VD_PEDIDOS". Retorna null para tipos de
-    /// recurso sem um "objectname" reconhecível (ex.: latches internas),
-    /// que não fazem sentido mostrar ao usuário.
+    /// Formata o bloqueio de UM processo sobre um recurso
+    /// (keylock/objectlock/pagelock/ridlock/...), como "Lock de Leitura (S)
+    /// na VD_PEDIDOS". O modo vem do próprio &lt;owner&gt;/&lt;waiter&gt;: o
+    /// "mode" do recurso é o que já está concedido, e quem espera pode ter
+    /// pedido outro. O do recurso só é usado quando falta no participante.
     /// </summary>
-    private static string? DescreverRecurso(XElement recursoEl)
+    private static string DescreverRecurso(XElement recursoEl, XElement participanteEl)
     {
-        var objectName = recursoEl.Attribute("objectname")?.Value;
-        if (string.IsNullOrWhiteSpace(objectName))
-            return null;
+        var objectName = recursoEl.Attribute("objectname")?.Value ?? string.Empty;
+        var modo = participanteEl.Attribute("mode")?.Value;
+        if (string.IsNullOrWhiteSpace(modo))
+            modo = recursoEl.Attribute("mode")?.Value ?? string.Empty;
 
-        var modo = recursoEl.Attribute("mode")?.Value ?? string.Empty;
         var descricaoModo = ObterDescricaoModo(modo);
         var nomeSimplificado = SimplificarNomeObjeto(objectName);
 
