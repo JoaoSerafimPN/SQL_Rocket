@@ -1,6 +1,6 @@
 # Item 1.2 — Conexão marcada como Produção, Homologação ou Desenvolvimento
 
-Situação: **tarefas 1 a 9 implementadas; revisão com correções pendentes** (seção 7).
+Situação: **tarefas 1 a 9 e correções R1 a R4 e R6 implementadas; faltam R7, R8 e a tarefa 10** (seção 8).
 Ponto de partida conferido: build em Release sem erros e 261 testes passando.
 
 ## 1. Objetivo e critério de pronto
@@ -195,17 +195,24 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
     Produção e quais operações cobre), §8.3 (campo `Classificacao`) e §8.4 (banco de cada aviso e regra `BP02` ampliada).
   - Em §8, corrigir "Confirmação de operações destrutivas" para citar `ConfirmacaoDestrutiva` como o caminho a usar em
     operação destrutiva nova.
+  - Em §8.4, copiar os limites da seção 8 deste plano ("Limites para a documentação").
   - Em `docs/ROADMAP.md`, marcar o 1.2 com `[x]`, só depois da revisão limpa. O manual do usuário fica para o item 1.3.
   - Arquivos: `docs/DOCUMENTACAO_TECNICA.md`, `docs/ROADMAP.md`.
-  - Dependência: 1 a 9 e a revisão do arquiteto.
+  - Dependência: 1 a 9, R7, R8 e a revisão do arquiteto.
   - Aceite: as seções citam os nomes reais das classes, e a lista de operações é igual à do critério C4.
 
 Depois de cada tarefa de código: `dotnet build FerramentasDBA.sln -c Release` e `dotnet test FerramentasDBA.sln -c Release`.
 
 ## 5. Teste manual
 
-**Não use um servidor de produção.** Marque como "Produção" uma conexão de homologação ou local, com um banco de teste
-que possa ser perdido.
+**Não use um servidor de produção.** Marque como "Produção" uma conexão de homologação ou local. Prepare:
+
+- `BancoDeTeste`, que possa ser perdido, com `dbo.TabelaDeTeste` e algumas linhas;
+- `OutroBanco`, também de teste, que possa ficar fora do ar por um instante.
+
+Onde estiver escrito "cancele", cancele mesmo: os passos seguintes precisam das linhas da tabela.
+
+**Login e telas**
 
 1. Abra o programa e escolha uma conexão salva antiga: servidor, usuário e senha aparecem; o ambiente está em "(escolha)".
 2. Clique em Conectar sem escolher: o programa avisa e não conecta.
@@ -215,12 +222,34 @@ que possa ser perdido.
 6. Limpeza de Arquivos, com o campo de banco vazio: clique em Shrink do log. Se o login também não informou o banco, o
    programa recusa e pede para escolher.
 7. Escolha o banco de teste e repita: "Executar" só habilita com o nome certo. Tente nome errado, Esc e o X: nada roda.
-8. Exclua em lote por data e por ID numa tabela de teste: pede o nome do banco.
-9. Restore sobre um banco de teste e as três ações de collation: pedem o nome do banco.
-10. Consulta SQL: `DELETE FROM dbo.TabelaDeTeste` pede o nome do banco da aba.
-11. Consulta SQL, com a aba em outro banco: `USE BancoDeTeste; DELETE FROM dbo.TabelaDeTeste` pede o nome do banco da
-    aba e depois "BancoDeTeste". Cancele em qualquer um dos dois: nada roda. Com a aba já em `BancoDeTeste`, pede uma vez.
-12. Conecte em "Homologação": sem faixa, e as mesmas ações perguntam Sim/Não, com "Não" selecionado.
+8. Exclusão em lote por data e por ID em `TabelaDeTeste`: pede o nome do banco. Cancele.
+9. Restore sobre `BancoDeTeste` e as três ações de collation: pedem o nome do banco. Cancele, ou execute se quiser.
+
+**Consulta SQL, ainda em "Produção"**
+
+10. Com a aba em `BancoDeTeste`, `DELETE FROM dbo.TabelaDeTeste` pede "BancoDeTeste". Cancele.
+11. Com a aba em `OutroBanco`, `USE BancoDeTeste; DELETE FROM dbo.TabelaDeTeste` pede "OutroBanco" e depois "BancoDeTeste".
+    Cancele em um dos dois: nada roda. Com a aba já em `BancoDeTeste`, pede uma vez só; cancele.
+12. `SET NOCOUNT ON`, quebra de linha, `DELETE FROM dbo.TabelaDeTeste`: pede o nome. Cancele.
+13. `RESTORE DATABASE @banco FROM DISK = 'x'`: o programa recusa e pede para escrever o nome no comando.
+14. Com a aba em `BancoDeTeste`: `USE BancoQueNaoExiste` + `GO` + `DELETE FROM dbo.TabelaDeTeste`. Pede "BancoDeTeste" e
+    "BancoQueNaoExiste"; confirme os dois. Aparecem o erro 911 e "Script interrompido", e a tabela continua com as linhas.
+15. Com a aba em `BancoDeTeste`, um lote com `USE OutroBanco` e, na linha de baixo, `SELECT * FROM` (erro de propósito);
+    depois `GO` e `SELECT DB_NAME() AS Rodou`. Aparecem o erro de sintaxe e "Script interrompido", sem a coluna "Rodou".
+16. `SET SHOWPLAN_XML OFF` + `GO` + `SELECT 1 AS Rodou`, no botão "Plano estimado": o programa recusa e nada roda.
+17. Veja a tela de login e a janela de confirmação na escala do Windows que você usa (125% ou 150%): nada cortado.
+
+**Em "Homologação"**
+
+18. Conecte em "Homologação": sem faixa, e as mesmas ações perguntam Sim/Não, com "Não" selecionado.
+19. Num lote só, sem `GO`: `USE BancoQueNaoExiste; SELECT 1 AS Rodou`. Dá o erro 911 e não mostra "Rodou". Se mostrar, avise:
+    dentro do lote quem interrompe é o servidor, e o limite na documentação muda.
+20. Marque "Executar em transação" e rode `UPDATE dbo.TabelaDeTeste SET Coluna = Coluna WHERE 1 = 1` (troque `Coluna` por uma
+    que exista) + `GO` + `USE BancoQueNaoExiste` + `GO 3` + `DELETE FROM dbo.TabelaDeTeste`. Responda Sim: um erro 911 só,
+    "Script interrompido", nada apagado e a faixa de transação aberta. Clique em Desfazer e desmarque a opção.
+21. Com a aba em `BancoDeTeste`, rode `ALTER DATABASE OutroBanco SET OFFLINE WITH ROLLBACK IMMEDIATE`. Depois, `USE OutroBanco` + `GO` +
+    `SELECT 1 AS Rodou`: dá erro e "Script interrompido", sem "Rodou". No fim, `ALTER DATABASE OutroBanco SET ONLINE`.
+22. Só se tiver Azure SQL: `USE OutroBanco` + `GO` + `SELECT 1` dá o erro 40508, "Script interrompido" e nenhum resultado.
 
 ## 6. Perguntas em aberto
 
@@ -337,24 +366,86 @@ Opcional:
   - Arquivos: `Consulta/SessaoConsulta.cs`, `Consulta/ExplicadorErroSql.cs`, `ConsultaUseTests.cs`, `AbaConsulta.cs` e este plano.
   - Limite: os comandos do **mesmo lote** do `USE` dependem do servidor; o programa não consegue interrompê-los.
 
-Depois das correções: tarefa 10, incluindo em §8.4 os limites que restarem (`EXEC`, procedure, apelido e, se for o caso, `USE`).
+Depois das correções: tarefa 10, com os limites listados na seção 8.
 
-### Acréscimos ao teste manual
+Os acréscimos ao teste manual foram juntados à lista da seção 5, numerada de 1 a 22.
 
-Mesmo banco de teste e conexão marcada como "Produção" da seção 5:
+## 8. Segunda revisão
 
-13. `SET NOCOUNT ON`, quebra de linha, `DELETE FROM dbo.TabelaDeTeste`: pede o nome (R1).
-14. `RESTORE DATABASE @banco FROM DISK = 'x'`: recusa e pede para escrever o nome (R3).
-15. `USE BancoQueNaoExiste` + `GO` + `DELETE FROM dbo.TabelaDeTeste`: pede o banco da aba e "BancoQueNaoExiste" (R4); cancele
-    e nada roda. Execute de novo confirmando os dois: aparecem o erro 911 e "Script interrompido", e a tabela continua com as
-    mesmas linhas (R6).
-16. Veja a tela de login e a janela de confirmação na escala do Windows que você usa (125% ou 150%): nada cortado.
+Revisados os commits 0fe0d4d (R1), b1459ff (R2), b0862a7 (R3), 5b2d5e5 (R4) e 23a04d0 (R6). Build em Release: 0 erros e o
+mesmo aviso CA1416, anterior ao item. Testes: 363 passando. Nada foi executado contra um SQL Server: os problemas abaixo vêm
+da leitura do código, e cada tarefa começa pelo teste que mostra a falha.
 
-Para a R6, em "Homologação" (vale em qualquer ambiente), numa tabela de teste:
+**Resultado: não concluir ainda.** R1 a R4 estão corretas, sem regressão encontrada. Faltam duas correções pequenas, as duas em
+`SessaoConsulta.cs`.
 
-17. Tudo num lote só, sem `GO`: `USE BancoQueNaoExiste; DELETE FROM dbo.TabelaDeTeste`. Responda Sim e confira que a tabela
-    continua com as linhas (aqui quem interrompe é o servidor).
-18. Marque "Executar em transação" e rode `UPDATE dbo.TabelaDeTeste SET Coluna = Coluna WHERE 1 = 1` + `GO` +
-    `USE BancoQueNaoExiste` + `GO 3` + `DELETE FROM dbo.TabelaDeTeste`: um erro 911 só, a mensagem "Script interrompido",
-    nada apagado e a faixa de transação aberta. Clique em Desfazer.
-19. Se tiver Azure SQL: `USE OutroBanco` + `GO` + `SELECT 1` dá o erro 40508, "Script interrompido" e nenhum resultado.
+| Critério | Situação | Evidência |
+|---|---|---|
+| C1, C2, C3, C5 | Atendidos | Sem mudança desde a primeira revisão; a parte visual depende do teste manual |
+| C4 | **Parcial** | Os casos G1 a G4 pedem o nome certo ou são recusados. Falta o "Plano estimado" (P2) |
+| C6 | Atendido | Números acima |
+
+### Problemas
+
+- **P1, grave: `USE` pode falhar com outros erros, e os lotes seguintes rodam no banco errado** (`SessaoConsulta.cs`, linha 282).
+  A R6 olha só 911, 916 e 40508. Banco fora do ar (942), em restauração (927), em SINGLE_USER (924) ou réplica secundária (976)
+  dão outros números. Um erro de sintaxe no lote do `USE` também impede a troca. Exemplo comum: `RESTORE ... WITH NORECOVERY`,
+  `GO`, `USE Vendas`, `GO`, `UPDATE ... WHERE ...`: o `UPDATE` altera o banco da aba e, por ter `WHERE`, nem pergunta.
+- **P2, grave: "Plano estimado" pode executar o script** (`SessaoConsulta.cs`, linha 345). Já existia antes do item. O programa
+  liga `SHOWPLAN_XML`, mas um `SET SHOWPLAN_XML OFF` + `GO` no próprio script desliga. Os lotes seguintes rodam de verdade, sem
+  confirmação e sem passar pelo "Somente leitura".
+- **P3, baixo: `GO n` com `USE` depois do comando** (`AnalisadorBoasPraticas.cs`, linha 69). Em `DELETE FROM dbo.T`, `USE B`,
+  `GO 2`, a segunda volta apaga em `B`, e só o banco da aba é pedido. O mesmo vale para `WHILE`. É uma escrita muito incomum.
+- **P4, baixo: mensagem errada.** `OPTION (USE HINT(...))` com erro 911 ou 916 conta como `USE` falho. Só para a mais; a R7 resolve.
+
+Segurança: nenhum T-SQL novo, nenhum valor concatenado, nenhuma senha ou chave no código.
+
+### Correções
+
+Obrigatórias, uma por vez, nesta ordem:
+
+- [ ] **R7. `[sonnet]` Parar quando o lote do `USE` dá erro e o banco não foi trocado** (P1 e P4)
+  - Depois de cada lote com `USE`, parar se houve 911, 916 ou 40508 (como hoje) **ou** se houve qualquer erro e o banco da
+    conexão (`SqlConnection.Database`) não é o do último `USE` do lote, sem diferenciar maiúsculas. Não listar mais números.
+  - Contar só erros de nível acima de 10: avisos e `PRINT` chegam pelo mesmo evento. Ignorar `USE HINT` e `USE PLAN`. Tirar
+    colchetes e aspas do nome.
+  - Mensagem: "Script interrompido: houve erro (número) no lote do USE, e a conexão continua no banco X. Os lotes seguintes não
+    foram executados.", mantendo o trecho atual sobre o que não foi desfeito.
+  - Arquivos: `src/FerramentasDBA.Classes/Consulta/SessaoConsulta.cs`, `tests/FerramentasDBA.Classes.Tests/ConsultaUseTests.cs`.
+  - Dependência: nenhuma.
+  - Aceite: testes param com 942, 927 e 102 quando o banco não mudou; seguem com 208 quando o banco mudou para o do `USE`, com
+    `[vendas]` contra `Vendas`, com `USE HINT` e em lote sem `USE`; os testes atuais de 911, 916, 40508 e `GO n` passam.
+- [ ] **R8. `[sonnet]` "Plano estimado" recusa script que mexe em `SHOWPLAN_XML`** (P2)
+  - Em `ComandarAsync`, com `somentePlano`, antes de abrir a conexão: se houver a palavra `SHOWPLAN_XML` fora de texto e de
+    comentário (`LeitorTSql.LerTokens`), lançar `InvalidOperationException` com "Tire o SET SHOWPLAN_XML do script: o Plano
+    estimado já faz isso. Nada foi executado.". A tela já mostra a mensagem. A checagem fica num método estático, para o teste.
+  - Arquivos: os mesmos da R7. Dependência: R7.
+  - Aceite: teste recusa `SET SHOWPLAN_XML OFF` e `set showplan_xml on`; aceita a palavra em comentário ou texto. Executar (F5)
+    não muda.
+
+Opcional:
+
+- [ ] **R9. `[sonnet]` Contar todos os `USE` do lote quando ele se repete** (P3): em lote com `GO n` maior que 1 ou com `WHILE`,
+  somar os `USE` do lote inteiro antes de verificar os comandos. Arquivos: `AnalisadorBoasPraticas.cs`,
+  `ConsultaBoasPraticasTests.cs`. Dependência: nenhuma. Se não for feita, fica o limite 4 abaixo.
+
+A R5 continua opcional.
+
+### Limites para a documentação
+
+Para a tarefa 10 copiar em §8.4, depois de R7 e R8:
+
+1. Não são vistos comandos dentro de `EXEC`, SQL dinâmico, procedure ou trigger.
+2. Com apelido (`UPDATE p ... FROM Vendas.dbo.Pedido p`), é pedido o banco da aba, não o do `FROM`.
+3. Sinônimo ou view que aponta para outro banco não é percebido. Com servidor vinculado, é pedido só o nome do banco.
+4. `USE` escrito depois do comando num lote com `GO n` ou `WHILE`: o banco da segunda volta não é pedido.
+5. Só é crítico o que está na lista. `UPDATE` e `DELETE` com qualquer `WHERE` (até `1 = 1`), `MERGE`, `ALTER DATABASE ... SET`,
+   `DBCC CHECKDB` com reparo e `ALTER TABLE ... DROP CONSTRAINT x, COLUMN y` não pedem confirmação.
+6. Pode perguntar a mais: ao criar procedure com `DELETE` sem `WHERE`, em `DROP INDEX` de tabela temporária, e uma vez por grafia
+   quando a aba e o `USE` diferem só em maiúsculas.
+7. Banco em variável ou número (`RESTORE DATABASE @banco`, `DBCC SHRINKDATABASE (5)`) é recusado em Produção; nos outros
+   ambientes, Sim/Não.
+8. `USE` que falha para os lotes seguintes, em qualquer ambiente. Dentro do mesmo lote quem decide é o servidor, e o que já rodou
+   não é desfeito. Erro em lote sem `USE` não para o script, como no SSMS.
+9. A proteção depende da marca escolhida no login e não substitui a permissão do login. O destino do Comparador ainda não tem
+   marca (item 1.4).
