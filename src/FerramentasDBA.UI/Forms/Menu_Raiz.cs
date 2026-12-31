@@ -550,7 +550,11 @@ public partial class Menu_Raiz : Form
     {
         lblTituloPagina.Text = "Bem-vindo";
         var servidor = _conectarSql.ConfiguracaoAtual?.ServerName ?? "-";
-        var usuario = _conectarSql.ConfiguracaoAtual?.UsuarioLogin ?? "-";
+        // Na autenticação do Windows não há login digitado: quem entra é o
+        // usuário da máquina.
+        var usuario = _conectarSql.ConfiguracaoAtual?.TipoAutenticacao == TipoAutenticacao.WindowsAuthentication
+            ? $"{Environment.UserDomainName}\\{Environment.UserName}"
+            : _conectarSql.ConfiguracaoAtual?.UsuarioLogin ?? "-";
 
         DefinirConteudo(CriarPainelMensagem(
             "Selecione uma opção no menu à esquerda para começar.\n\n" +
@@ -10560,8 +10564,8 @@ public partial class Menu_Raiz : Form
         // o Label crescer verticalmente conforme o texto — combinado com
         // AutoScroll = true no cartão (CriarCartao), um texto mais longo do
         // que a janela sempre pode ser rolado até o fim, em vez de cortado.
-        // BackColor branco (em vez de transparente) garante que o texto
-        // continua legível mesmo com a imagem de fundo bem atrás dele.
+        // Fundo transparente: com branco, o texto virava um retângulo de outra
+        // cor no canto da imagem.
         var lbl = new Label
         {
             Text = mensagem,
@@ -10569,7 +10573,8 @@ public partial class Menu_Raiz : Form
             MaximumSize = new Size(700, 0),
             Font = new Font("Segoe UI", 10F),
             ForeColor = Color.FromArgb(80, 90, 110),
-            BackColor = Color.White,
+            BackColor = Color.Transparent,
+            Location = new Point(24, 20),
             TextAlign = ContentAlignment.TopLeft,
             Anchor = AnchorStyles.Top | AnchorStyles.Left
         };
