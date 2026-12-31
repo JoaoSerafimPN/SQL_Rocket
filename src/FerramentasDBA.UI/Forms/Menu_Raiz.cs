@@ -1517,8 +1517,9 @@ public partial class Menu_Raiz : Form
     /// Origem) — tanto para o índice selecionado quanto para todos os
     /// diferentes/ausentes de uma vez; (2) "igual"/"diferente" considera
     /// nome (usado para casar os índices), unicidade, tipo
-    /// (CLUSTERED/NONCLUSTERED), colunas-chave (ordem e direção) e colunas
-    /// incluídas — não considera fill factor nem filtro (WHERE).
+    /// (CLUSTERED/NONCLUSTERED), colunas-chave (ordem e direção), colunas
+    /// incluídas, filtro e as demais opções
+    /// (ver <see cref="ScriptIndice.Diferencas"/>).
     /// Linhas "Diferente" ficam em amarelo, "Ausente na Origem/no Destino"
     /// em vermelho (mesmas cores já usadas nos destaques de bloqueio do
     /// Active Monitor), "Igual" sem destaque. Um "Aplicar" nunca exclui um
@@ -1821,33 +1822,70 @@ public partial class Menu_Raiz : Form
             }
 
             var direcaoTexto = origemParaDestino ? "Origem → Destino" : "Destino → Origem";
-            if (!ConfirmarAplicacaoComparador(origemParaDestino, conexaoDestino, bancoOrigem, bancoDestino,
-                $"Confirma aplicar {linhas.Count} índice(s) no sentido \"{direcaoTexto}\"?\n\n" +
-                "Um índice diferente é recriado (DROP + CREATE) no lado que recebe a aplicação — em " +
-                "tabelas grandes isso pode levar tempo e bloquear acessos durante a recriação."))
+
+            void Religar()
             {
-                return;
+                Cursor = Cursors.Default;
+                btnComparar.Enabled = true;
+                SetBotoesAplicar(true);
             }
 
             btnComparar.Enabled = false;
             SetBotoesAplicar(false);
             Cursor = Cursors.WaitCursor;
+            AplicacaoComparadorDto plano;
             try
             {
-                var preparado = await _moduloComparador.PrepararAplicacaoAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
-                await _moduloComparador.AplicarIndicesAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino, preparado);
-                lblStatus.Text = $"{linhas.Count} índice(s) aplicado(s) ({direcaoTexto}) em {DateTime.Now:HH:mm:ss}. Atualizando comparação...";
+                plano = await _moduloComparador.PrepararAplicacaoAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
             }
             catch (Exception ex)
             {
-                Cursor = Cursors.Default;
-                btnComparar.Enabled = true;
-                SetBotoesAplicar(true);
+                Religar();
+                MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            Cursor = Cursors.Default;
+
+            var naoAplicados = DescreverNaoAplicados(plano);
+            if (plano.Aplicaveis.Count == 0)
+            {
+                Religar();
+                MessageBox.Show(this, $"Nada para aplicar. Nada foi alterado.\n\n{naoAplicados}".TrimEnd(),
+                    "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            // Numa janela à parte: a pergunta em Produção não rola, e a lista pode ser longa.
+            if (naoAplicados.Length > 0)
+            {
+                MessageBox.Show(this, naoAplicados, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+
+            var avisos = plano.Avisos.Count == 0 ? string.Empty : "\n\nAtenção:\n• " + string.Join("\n• ", plano.Avisos);
+            if (!ConfirmarAplicacaoComparador(origemParaDestino, conexaoDestino, bancoOrigem, bancoDestino,
+                $"Confirma aplicar {plano.Aplicaveis.Count} índice(s) no sentido \"{direcaoTexto}\"?\n\n" +
+                "Um índice diferente é recriado (DROP + CREATE) no lado que recebe a aplicação — em " +
+                "tabelas grandes isso pode levar tempo e bloquear acessos durante a recriação." + avisos))
+            {
+                Religar();
+                return;
+            }
+
+            Cursor = Cursors.WaitCursor;
+            var resumo = $"{plano.Aplicaveis.Count} índice(s) aplicado(s) ({direcaoTexto}), {plano.Recusados.Count} recusado(s)";
+            try
+            {
+                await _moduloComparador.AplicarIndicesAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino, plano);
+                lblStatus.Text = $"{resumo} em {DateTime.Now:HH:mm:ss}. Atualizando comparação...";
+            }
+            catch (Exception ex)
+            {
+                Religar();
                 MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
             await ExecutarComparacaoAsync(bancoOrigem, conexaoDestino, bancoDestino);
+            lblStatus.Text = $"{resumo}. {lblStatus.Text}";
         }
 
         async Task CarregarBancosAsync()
@@ -1886,6 +1924,29 @@ public partial class Menu_Raiz : Form
         DefinirConteudo(cartao);
 
         _ = CarregarBancosAsync();
+    }
+
+    /// <summary>
+    /// O que um "Aplicar" dos comparadores vai deixar como está: os recusados, com o
+    /// motivo (até 10), e o que só existe no lado alterado. Vazio quando não há nada.
+    /// </summary>
+    private static string DescreverNaoAplicados(AplicacaoComparadorDto plano)
+    {
+        const int Maximo = 10;
+        var partes = new List<string>();
+        if (plano.Recusados.Count > 0)
+        {
+            var lista = plano.Recusados.Take(Maximo).Select(r => $"• {r.Item}: {string.Join("; ", r.Motivos)}");
+            var resto = plano.Recusados.Count > Maximo ? $"\n... e mais {plano.Recusados.Count - Maximo}." : string.Empty;
+            partes.Add($"{plano.Recusados.Count} recusado(s), que ficam como estão:\n{string.Join("\n", lista)}{resto}");
+        }
+
+        if (plano.SoNoAlvo > 0)
+        {
+            partes.Add($"{plano.SoNoAlvo} só existe(m) no lado alterado e fica(m) como está(ão).");
+        }
+
+        return string.Join("\n\n", partes);
     }
 
     /// <summary>
