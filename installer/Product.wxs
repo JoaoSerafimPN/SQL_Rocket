@@ -25,7 +25,7 @@
   <Package
     Name="SQL Rocket"
     Manufacturer="SQL Rocket"
-    Version="1.0.0"
+    Version="1.1.0"
     UpgradeCode="F8CE8983-C4CC-44B2-B692-33D58E765A4E"
     Scope="perMachine"
     Compressed="yes">
@@ -39,8 +39,14 @@
       antiga antes de instalar (em vez de instalar as duas lado a lado).
       Bloqueia também a instalação de uma versão MAIS ANTIGA por cima de uma
       mais nova (erro amigável em vez de corromper a instalação existente).
+      afterInstallInitialize: a remoção entra na transação, e se a instalação
+      nova falhar o Windows devolve a versão antiga.
+      AllowSameVersionUpgrades: gerar de novo a mesma versão e instalar por
+      cima não deixa duas entradas em "Aplicativos instalados".
     -->
     <MajorUpgrade
+      Schedule="afterInstallInitialize"
+      AllowSameVersionUpgrades="yes"
       DowngradeErrorMessage="Uma versão mais nova do SQL Rocket já está instalada. Desinstale-a pelo Painel de Controle antes de instalar esta versão." />
 
     <!-- Empacota tudo num único .msi (sem .cab separado do lado). -->

@@ -12,14 +12,14 @@
         .\installer\build-installer.ps1
 
     Os instaladores finais ficam em:
-        installer\output\SQLRocket-Setup.msi
-        installer\output\SQLRocket-Setup.exe   (o mesmo .msi empacotado num .exe)
+        installer\output\SQLRocket-Setup-<versão>.msi
+        installer\output\SQLRocket-Setup-<versão>.exe   (o mesmo .msi empacotado num .exe)
 
     .NOTES
     Este script é local/manual — não roda automaticamente no GitHub Actions.
-    Para atualizar a versão exibida em "Programas e Recursos" do Windows,
-    troque o <Version> dentro de installer\Product.wxs antes de gerar um
-    novo instalador (ver o comentário lá sobre o UpgradeCode).
+    A versão vem do Version de installer\Product.wxs (ver o comentário lá
+    sobre o UpgradeCode). Mude junto o <Version> dos dois .csproj: se algum
+    for diferente, o script para.
 #>
 
 $ErrorActionPreference = "Stop"
@@ -28,6 +28,16 @@ $ErrorActionPreference = "Stop"
 if (-not (Test-Path "FerramentasDBA.sln")) {
     throw "Rode este script a partir da pasta raiz do repositório (onde está o FerramentasDBA.sln). Ex.: .\installer\build-installer.ps1"
 }
+
+# A versão do Product.wxs dá o nome aos arquivos; os dois .csproj têm de ter a mesma.
+$versao = ([xml](Get-Content "installer\Product.wxs" -Raw -Encoding UTF8)).Wix.Package.Version
+foreach ($projeto in "src\FerramentasDBA.Classes\FerramentasDBA.Classes.csproj", "src\FerramentasDBA.UI\FerramentasDBA.UI.csproj") {
+    $versaoProjeto = "$(([xml](Get-Content $projeto -Raw -Encoding UTF8)).Project.PropertyGroup.Version)".Trim()
+    if ($versaoProjeto -ne $versao) {
+        throw "Versões diferentes: installer\Product.wxs tem '$versao' e $projeto tem '$versaoProjeto'. Deixe as três iguais."
+    }
+}
+$nomeBase = "SQLRocket-Setup-$versao"
 
 # 1) Garante que a ferramenta de linha de comando do WiX está instalada,
 #    FIXADA na versão 6.0.2.
@@ -120,7 +130,15 @@ if (-not (Test-Path $exePublicado)) {
 # 3) Compila o instalador a partir do Product.wxs.
 $outputDir = "installer\output"
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
-$msiPath = Join-Path $outputDir "SQLRocket-Setup.msi"
+$msiPath = Join-Path $outputDir "$nomeBase.msi"
+$exePath = Join-Path $outputDir "$nomeBase.exe"
+# Apaga só os desta versão: um arquivo de uma geração anterior passaria por novo.
+# Os das outras versões ficam (o teste de atualização precisa deles).
+foreach ($antigo in $msiPath, $exePath) {
+    if (Test-Path $antigo) {
+        Remove-Item $antigo -Force
+    }
+}
 
 # Caminhos ABSOLUTOS de propósito para PublishDir/IconFile: passar caminho
 # relativo aqui é arriscado, porque não dá pra garantir contra qual pasta
@@ -172,12 +190,11 @@ Write-Host "Instalador (.msi) gerado em: $msiPath ($tamanhoMsiMB MB)" -Foregroun
 #    mas essa combinação específica de versões deu erro WIX0144 num teste real. Trocado pelo
 #    IExpress por ser mais simples e não ter mais nenhuma peça externa que
 #    possa ficar desalinhada de versão.)
-$exePath = Join-Path $outputDir "SQLRocket-Setup.exe"
 $cmdInstalarPath = Join-Path $outputDir "instalar-msi.cmd"
 $sedPath = Join-Path $outputDir "SQLRocket-Setup.sed"
 $outputDirAbs = (Resolve-Path $outputDir).Path
 
-Set-Content -Path $cmdInstalarPath -Value "@echo off`r`nmsiexec /i `"SQLRocket-Setup.msi`"" -Encoding ASCII
+Set-Content -Path $cmdInstalarPath -Value "@echo off`r`nmsiexec /i `"$nomeBase.msi`"" -Encoding ASCII
 
 # Se já existir um installer\SQLRocket-Setup.sed feito à mão (ver instruções
 # no installer\README.md — "gerar o .sed pelo assistente do IExpress"),
@@ -223,7 +240,7 @@ AppLaunched=instalar-msi.cmd
 PostInstallCmd=<None>
 AdminQuietInstCmd=
 UserQuietInstCmd=
-FILE0="SQLRocket-Setup.msi"
+FILE0="$nomeBase.msi"
 FILE1="instalar-msi.cmd"
 [SourceFiles]
 SourceFiles0=$outputDirAbs
@@ -235,9 +252,10 @@ SourceFiles0=$outputDirAbs
 }
 
 Write-Host "Compilando o instalador em .exe (iexpress)..." -ForegroundColor Cyan
-iexpress /N /Q /M $sedPath
+# Start-Process -Wait: o PowerShell não espera o IExpress (programa de janela) terminar sozinho.
+$iexpress = Start-Process iexpress -ArgumentList "/N", "/Q", "/M", "`"$sedPath`"" -WorkingDirectory (Get-Location).ProviderPath -Wait -PassThru
 
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exePath)) {
+if ($iexpress.ExitCode -ne 0 -or -not (Test-Path $exePath)) {
     Write-Host ""
     Write-Host "O iexpress não gerou o .exe automaticamente." -ForegroundColor Yellow
     Write-Host "Isso NÃO afeta o .msi acima, que já foi gerado normalmente — só o" -ForegroundColor Yellow
