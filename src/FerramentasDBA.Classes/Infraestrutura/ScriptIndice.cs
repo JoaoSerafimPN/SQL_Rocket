@@ -63,6 +63,13 @@ public sealed record DefinicaoIndice
 /// <summary>Monta o T-SQL que exclui e recria um índice a partir da definição dele.</summary>
 public static class ScriptIndice
 {
+    /// <summary>
+    /// Fill factor a gravar no script: um índice com 0 voltaria com o padrão do
+    /// servidor, então, se esse padrão não for 0 nem 100, grava 100.
+    /// </summary>
+    public static int FillFactorEfetivo(int doIndice, int padraoDoServidor) =>
+        doIndice == 0 && padraoDoServidor is not (0 or 100) ? 100 : doIndice;
+
     /// <summary>Vazia quando o índice pode ser excluído e recriado sem perder nada.</summary>
     public static List<string> MotivosParaRecusar(DefinicaoIndice def)
     {

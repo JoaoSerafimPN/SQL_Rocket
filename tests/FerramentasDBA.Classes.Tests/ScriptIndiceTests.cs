@@ -210,4 +210,12 @@ public class ScriptIndiceTests
     [Fact]
     public void Lote_SemIndice_SoAlteraAColuna() =>
         Assert.Equal("ALTER COLUMN;", ScriptIndice.MontarLoteCollation(Array.Empty<DefinicaoIndice>(), "ALTER COLUMN;"));
+
+    [Theory]
+    [InlineData(0, 80, 100)]  // padrão do servidor alterado: fixa o 100 no script
+    [InlineData(0, 0, 0)]     // padrão de fábrica: nada a escrever
+    [InlineData(0, 100, 0)]
+    [InlineData(70, 80, 70)]  // fill factor do próprio índice nunca é trocado
+    public void FillFactorEfetivo_SoTrocaOZeroComPadraoAlterado(int doIndice, int padrao, int esperado) =>
+        Assert.Equal(esperado, ScriptIndice.FillFactorEfetivo(doIndice, padrao));
 }

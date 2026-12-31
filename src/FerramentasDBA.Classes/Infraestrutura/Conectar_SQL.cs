@@ -255,7 +255,15 @@ public class Conectar_SQL
                 await comando.ExecuteNonQueryAsync(ct);
             }
 
-            await transacao.CommitAsync(ct);
+            try
+            {
+                await transacao.CommitAsync(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Aqui não dá para saber se o servidor chegou a confirmar.
+                throw new FalhaAoConfirmarException(ex);
+            }
         }
         catch
         {
@@ -276,5 +284,14 @@ public class Conectar_SQL
 
             throw;
         }
+    }
+}
+
+/// <summary>A falha foi no COMMIT: a transação pode ter sido gravada ou desfeita, mas nunca pela metade.</summary>
+public sealed class FalhaAoConfirmarException : Exception
+{
+    public FalhaAoConfirmarException(Exception causa)
+        : base("A conexão falhou ao confirmar. A alteração foi gravada inteira ou desfeita inteira; atualize a tela e confira.", causa)
+    {
     }
 }

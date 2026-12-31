@@ -659,6 +659,16 @@ public class Modulo_Indices
         static bool Sim(Dictionary<string, object?>? linha, string coluna) =>
             linha is not null && Valor(linha, coluna) is { } valor && Convert.ToBoolean(valor);
 
+        // fill_factor 0 vale o padrão do servidor na hora de recriar: se o padrão foi
+        // alterado, o script precisa dizer 100 (que é o mesmo que 0).
+        var fillFactor = Convert.ToInt32(indice["fill_factor"]);
+        if (fillFactor == 0)
+        {
+            var padrao = (await LerLinhasAsync(conexao,
+                "SELECT value_in_use FROM sys.configurations WHERE name = N'fill factor (%)';", ct)).SingleOrDefault();
+            fillFactor = ScriptIndice.FillFactorEfetivo(fillFactor, Convert.ToInt32(padrao?["value_in_use"] ?? 0));
+        }
+
         var definicao = new DefinicaoIndice
         {
             Esquema = (string)indice["esquema_"]!,
@@ -673,7 +683,7 @@ public class Modulo_Indices
                 .ToList(),
             Incluidas = colunas.Where(c => Sim(c, "is_included_column")).Select(c => (string)c["name"]!).ToList(),
             Filtro = Valor(indice, "filter_definition") as string,
-            FillFactor = Convert.ToInt32(indice["fill_factor"]),
+            FillFactor = fillFactor,
             PadIndex = Sim(indice, "is_padded"),
             IgnorarChaveDuplicada = Sim(indice, "ignore_dup_key"),
             SemRecalculoEstatistica = Sim(estatistica, "no_recompute"),

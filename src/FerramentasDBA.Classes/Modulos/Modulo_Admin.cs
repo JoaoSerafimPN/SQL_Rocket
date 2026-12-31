@@ -1158,7 +1158,10 @@ public class Modulo_Admin
             {
                 var motivo = ct.IsCancellationRequested ? "Operação cancelada." : ex.Message;
                 resultado.Sucesso = false;
-                resultado.MensagemErro = $"{motivo} Nada foi alterado nesta coluna; os índices continuam como estavam.";
+                // Falha no COMMIT: não dá para afirmar que nada mudou.
+                resultado.MensagemErro = ex is FalhaAoConfirmarException
+                    ? ex.Message
+                    : $"{motivo} Nada foi alterado nesta coluna; os índices continuam como estavam.";
                 mensagens?.Report($"FALHA: {rotulo} — {resultado.MensagemErro}");
             }
 
