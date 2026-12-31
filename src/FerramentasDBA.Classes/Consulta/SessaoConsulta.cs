@@ -219,7 +219,59 @@ public sealed class SessaoConsulta : IAsyncDisposable
             resultado.Duracao = relogio.Elapsed;
         }
 
+        await SugerirNomesAsync(script, resultado, ct).ConfigureAwait(false);
         return resultado;
+    }
+
+    // Para tabela, procedure ou coluna que não existe, procura no banco nomes
+    // parecidos com o digitado. É só um complemento: se falhar, fica a
+    // orientação sem os nomes.
+    private async Task SugerirNomesAsync(string script, ResultadoConsultaDto resultado, CancellationToken ct)
+    {
+        var erros = resultado.Mensagens.Where(m => m.NumeroErro is ExplicadorErroSql.ColunaInvalida
+            or ExplicadorErroSql.ObjetoInvalido or ExplicadorErroSql.ProcedureInexistente).Take(20).ToList();
+        if (erros.Count == 0 || resultado.Cancelado)
+        {
+            return;
+        }
+
+        try
+        {
+            var objetos = await ListarObjetosAsync(ct).ConfigureAwait(false);
+            var palavras = LeitorTSql.LerTokens(script)
+                .Where(t => t.Tipo is TipoTokenSql.Palavra or TipoTokenSql.IdentificadorDelimitado)
+                .Select(t => t.Valor.Trim('[', ']', '"')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var colunas = new List<string>();
+            if (erros.Any(m => m.NumeroErro == ExplicadorErroSql.ColunaInvalida))
+            {
+                foreach (var objeto in objetos.Where(o => o.Tipo is "U" or "V" && palavras.Contains(o.Nome)).Take(10))
+                {
+                    colunas.AddRange((await ListarColunasAsync(objeto, ct).ConfigureAwait(false)).Select(c => c.Nome));
+                }
+            }
+
+            foreach (var erro in erros)
+            {
+                // O texto já vem com "Erro 207, nível 16...": o nome é o único trecho entre aspas.
+                if (ExplicadorErroSql.NomeCitado(erro.Texto) is not { } nome)
+                {
+                    continue;
+                }
+
+                var candidatos = erro.NumeroErro switch
+                {
+                    ExplicadorErroSql.ColunaInvalida => colunas,
+                    ExplicadorErroSql.ProcedureInexistente => objetos.Where(o => o.Tipo == "P").Select(o => o.NomeExibicao),
+                    _ => objetos.Where(o => o.Tipo is "U" or "V").Select(o => o.NomeExibicao)
+                };
+                erro.ComoArrumar = ExplicadorErroSql.ComoArrumar(erro.NumeroErro, erro.Texto, ExplicadorErroSql.Parecidos(nome, candidatos));
+            }
+        }
+        catch (Exception ex) when (ex is SqlException or InvalidOperationException or OperationCanceledException)
+        {
+            // Ver comentário do método.
+        }
     }
 
     private static void ExecutarLotes(SqlConnection conexao, List<LoteSql> lotes, OpcoesConsulta opcoes,
@@ -489,6 +541,8 @@ public sealed class SessaoConsulta : IAsyncDisposable
         resultado.Mensagens.Add(new MensagemConsultaDto
         {
             EhErro = true,
+            NumeroErro = erro.Number,
+            ComoArrumar = ExplicadorErroSql.ComoArrumar(erro.Number, erro.Message),
             Linha = linha,
             Texto = erro.Number == -2
                 ? "Tempo limite esgotado: a consulta foi interrompida."

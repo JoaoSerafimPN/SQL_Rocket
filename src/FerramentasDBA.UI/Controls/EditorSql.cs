@@ -137,8 +137,10 @@ public sealed class EditorSql : Panel
         var inicio = _texto.GetFirstCharIndexFromLine(indice);
         if (inicio >= 0)
         {
-            var fim = _texto.Text.IndexOf('\n', inicio);
-            _texto.Select(inicio, (fim < 0 ? _texto.TextLength : fim) - inicio);
+            // Só o cursor, sem selecionar: o F5 executa apenas o trecho
+            // selecionado, e uma linha solta poderia ser um DELETE cujo
+            // WHERE está na linha de baixo.
+            _texto.Select(inicio, 0);
             _texto.ScrollToCaret();
         }
 

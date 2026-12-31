@@ -302,6 +302,8 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
   O painel de objetos usa outra conexão, para não esperar a consulta em andamento.
 - **Erros:** `FireInfoMessageEventOnUserErrors` faz os erros comuns chegarem como mensagem, e o
   script continua no lote seguinte, como no SSMS. Só falha grave ou tempo esgotado interrompe tudo.
+- **Como arrumar:** `ExplicadorErroSql` traduz o número do erro em orientação. Para tabela, coluna ou
+  procedure inexistente, `SugerirNomesAsync` busca nomes parecidos no banco.
 - **Limite de linhas:** o restante só é cancelado quando o lote é um único `SELECT`
   (`EhApenasUmSelect`). Com mais comandos, as linhas excedentes são lidas e descartadas, porque
   cancelar impediria os comandos seguintes de rodar.

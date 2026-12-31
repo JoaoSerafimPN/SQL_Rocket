@@ -24,6 +24,12 @@ public sealed class MensagemConsultaDto
     public string Texto { get; set; } = string.Empty;
     public bool EhErro { get; set; }
 
+    /// <summary>Número do erro no SQL Server (ex.: 207 = coluna inválida).</summary>
+    public int NumeroErro { get; set; }
+
+    /// <summary>Orientação de como corrigir, quando há uma.</summary>
+    public string? ComoArrumar { get; set; }
+
     /// <summary>Linha do script (não do lote) em que o erro ocorreu, quando conhecida.</summary>
     public int? Linha { get; set; }
 }

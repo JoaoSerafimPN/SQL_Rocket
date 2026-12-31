@@ -66,7 +66,8 @@ Uma tela por commit. O modelo é `Telas/Consulta`: um UserControl por tela, com 
 Num servidor de **homologação**, com uma tabela de teste:
 
 1. `SELECT 1; PRINT 'oi'; SELECT * FROM NaoExiste;` numa linha cada: aparecem a grade, a mensagem
-   e o erro com o número de linha certo.
+   e o erro com o número de linha certo. Embaixo do erro, "Como arrumar"; com o nome de uma tabela ou
+   coluna quase certo (`Pedidoo`), ele sugere o nome correto.
 2. Criar `#t` numa execução e ler em outra, na mesma aba: a tabela continua lá.
 3. `USE outro_banco`: a lista "Banco" e o painel de objetos acompanham.
 4. `SELECT` numa tabela com mais de 1.000 linhas: para no limite e avisa.

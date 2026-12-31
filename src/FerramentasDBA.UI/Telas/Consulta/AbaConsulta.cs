@@ -15,6 +15,7 @@ internal sealed class AbaConsulta : UserControl
 {
     private static readonly Color CorAccent = Color.FromArgb(47, 111, 237);
     private static readonly Color CorTextoSecundario = Color.FromArgb(100, 110, 130);
+    private static readonly Color CorDica = Color.FromArgb(0, 110, 60);
     private static readonly Color CorErro = Color.FromArgb(200, 40, 40);
     private static readonly Font FonteBotao = new("Segoe UI", 9F, FontStyle.Bold);
     private static readonly Font FonteMensagens = new("Consolas", 9.5F);
@@ -523,6 +524,10 @@ internal sealed class AbaConsulta : UserControl
         foreach (var mensagem in resultado.Mensagens)
         {
             EscreverMensagem(AjustarLinha(mensagem), mensagem.EhErro ? CorErro : Color.Black);
+            if (mensagem.ComoArrumar is { } dica)
+            {
+                EscreverMensagem("   Como arrumar: " + dica + "\n", CorDica);
+            }
         }
 
         if (resultado.Cancelado)
@@ -556,6 +561,12 @@ internal sealed class AbaConsulta : UserControl
         if (resultado.PlanosXml.Count > 0)
         {
             MostrarPlanos(resultado.PlanosXml);
+        }
+
+        // Leva o cursor ao primeiro erro, para já corrigir no lugar certo.
+        if (resultado.Mensagens.FirstOrDefault(m => m.EhErro && m.Linha is not null) is { } primeiro)
+        {
+            _editor.IrParaLinha(primeiro.Linha!.Value + _linhaBase - 1);
         }
 
         _abasResultado.SelectedTab =
