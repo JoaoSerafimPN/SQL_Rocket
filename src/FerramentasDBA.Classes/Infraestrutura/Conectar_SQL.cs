@@ -200,4 +200,81 @@ public class Conectar_SQL
         await using var conexao = await AbrirConexaoAsync(ct).ConfigureAwait(false);
         return conexao.Database;
     }
+
+    /// <summary>
+    /// Executa o lote de instruções DDL dentro de uma transação explícita —
+    /// assim, se qualquer instrução falhar no meio do lote (ex.: um ADD
+    /// COLUMN NOT NULL numa tabela com dados, sem DEFAULT), TUDO que já
+    /// tinha sido aplicado antes dela nesse mesmo "Aplicar" é desfeito
+    /// também, em vez de deixar o banco num estado parcialmente aplicado.
+    /// Usado pela collation de colunas e pelo Comparador (<c>AplicarIndicesAsync</c> e
+    /// <c>AplicarBancosAsync</c>).
+    /// </summary>
+    /// <remarks>
+    /// POR QUE UMA SqlTransaction DE VERDADE, E NÃO "BEGIN/COMMIT
+    /// TRANSACTION" COMO TEXTO (como era antes): com a transação só no
+    /// texto do lote, um timeout do CLIENTE fazia o driver mandar um
+    /// "attention" e desistir da execução — o COMMIT do fim do texto nunca
+    /// chegava a rodar e NINGUÉM mandava ROLLBACK, então a transação ficava
+    /// ABERTA no servidor segurando locks Sch-M das tabelas envolvidas.
+    /// Qualquer consulta contra essas tabelas ficava travada até a conexão
+    /// do pool ser reciclada ou um DBA matar o SPID à mão, e o usuário só
+    /// via "Timeout expired". Com uma SqlTransaction do lado do cliente, o
+    /// ROLLBACK é garantido pelo catch abaixo e, mesmo num cenário extremo
+    /// (processo morto), o próprio fechamento da conexão desfaz a transação.
+    ///
+    /// SET XACT_ABORT ON continua valendo: garante que um erro em tempo de
+    /// execução dentro do lote aborte a transação inteira no servidor, em
+    /// vez de só o comando com erro (comportamento padrão) — importante
+    /// porque o lote tem várias instruções.
+    /// </remarks>
+    internal static async Task ExecutarLoteEmTransacaoAsync(SqlConnection conexao, string lote, CancellationToken ct)
+    {
+        // BeginTransactionAsync é herdado de DbConnection e devolve um
+        // DbTransaction — o cast para SqlTransaction é necessário porque
+        // SqlCommand.Transaction é tipado como SqlTransaction.
+        var transacaoBase = await conexao.BeginTransactionAsync(ct);
+        await using SqlTransaction transacao = (SqlTransaction)transacaoBase;
+
+        try
+        {
+            await using (SqlCommand comando = conexao.CreateCommand())
+            {
+                comando.Transaction = transacao;
+
+                // Sem timeout de cliente (0) de propósito: DDL legítima numa
+                // tabela grande (recriar índice, ALTER COLUMN que reescreve a
+                // tabela inteira) passa dos 300s antigos com facilidade, e um
+                // timeout aqui só serviria para ABANDONAR no meio um trabalho
+                // que o servidor vai continuar fazendo mesmo assim. Quem quiser
+                // desistir usa o CancellationToken (a tela já o fornece), que
+                // cancela de forma controlada e cai no ROLLBACK abaixo.
+                comando.CommandTimeout = 0;
+
+                comando.CommandText = "SET XACT_ABORT ON;\n" + lote;
+                await comando.ExecuteNonQueryAsync(ct);
+            }
+
+            await transacao.CommitAsync(ct);
+        }
+        catch
+        {
+            try
+            {
+                // CancellationToken.None de propósito: se o motivo da falha foi
+                // justamente um cancelamento, passar o mesmo token faria o
+                // ROLLBACK ser cancelado antes de acontecer — exatamente o
+                // problema que este método existe para evitar.
+                await transacao.RollbackAsync(CancellationToken.None);
+            }
+            catch
+            {
+                // Uma falha no ROLLBACK (ex.: conexão já caiu — caso em que o
+                // servidor desfaz a transação sozinho) NÃO pode mascarar a
+                // exceção original, que é a que explica o que deu errado.
+            }
+
+            throw;
+        }
+    }
 }

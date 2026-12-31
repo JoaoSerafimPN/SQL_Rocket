@@ -7273,13 +7273,9 @@ public partial class Menu_Raiz : Form
     ///   sem filtro de tabela (todas as colunas de texto do banco). Pedido
     ///   do usuário: "para as colunas se for preciso pode recriar o
     ///   índice" — o método detecta, por coluna, se ela participa de algum
-    ///   índice (comum, chave primária ou restrição única) e, se sim, gera
-    ///   o script de recriação, remove o índice, roda o ALTER COLUMN, e
-    ///   recria o índice — reaproveitando
-    ///   <see cref="Modulo_Indices.GerarScriptRecriacaoIndiceAsync"/>/
-    ///   <see cref="Modulo_Indices.ExcluirIndiceAsync"/> (mesmo código já
-    ///   usado antes de excluir um índice sem uso na tela de Fragmentação),
-    ///   em vez de duplicar essa lógica.
+    ///   índice (comum, chave primária ou restrição única) e, se sim, exclui
+    ///   o índice, altera a coluna e recria o índice numa transação só. O
+    ///   script de cada índice aparece no painel "Status" (não vai para o .txt).
     ///
     /// Existiu um 3º botão, "Mudar a collation das tabelas" (script de lote
     /// único via sp_executesql, sem recriação automática de índice — ver
@@ -7617,8 +7613,7 @@ public partial class Menu_Raiz : Form
         // Salva o conteúdo informado num .txt escolhido pelo usuário — helper
         // compartilhado pelos 3 botões de ação (pedido original do usuário:
         // "gerar um txt de log o resultado"), mesmo padrão SaveFileDialog +
-        // File.WriteAllText já usado em outras telas do app (ex.: script de
-        // recriação de índice antes de excluir).
+        // File.WriteAllText já usado em outras telas do app.
         void SalvarLogTxt(string sugestaoNomeArquivo, string conteudo)
         {
             using var dialogoSalvar = new SaveFileDialog
@@ -7772,6 +7767,8 @@ public partial class Menu_Raiz : Form
                 $"Esta operação deixará o banco de dados \"{banco}\" OFFLINE para os usuários enquanto for executada " +
                 $"e vai tentar alterar a collation de TODAS as colunas de texto do banco para \"{novaCollation}\" " +
                 "(removendo e recriando automaticamente os índices que dependerem de alguma delas).\n\n" +
+                "Cada tabela fica bloqueada durante toda a operação da coluna. Se algum índice da coluna não puder ser " +
+                "refeito, a coluna é recusada e nada muda nela.\n\n" +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado da operação e a lista de colunas que não puderam ser alteradas.\n\n" +
                 "Deseja continuar?",
                 "Confirmar alteração de collation"))
@@ -7870,8 +7867,8 @@ public partial class Menu_Raiz : Form
                 "Mudar a collation da coluna selecionada\n\n" +
                 $"Esta operação altera só a coluna [{tabela}].[{coluna}] do banco \"{banco}\" para a collation \"{novaCollation}\" " +
                 "(removendo e recriando automaticamente o(s) índice(s) que dependerem dela, se houver) — as demais " +
-                "colunas do banco NÃO são afetadas. Só a tabela dessa coluna fica bloqueada, e só durante a execução " +
-                "do ALTER COLUMN.\n\n" +
+                "colunas do banco NÃO são afetadas. Só a tabela dessa coluna fica bloqueada, durante toda a operação. " +
+                "Se algum índice não puder ser refeito, a coluna é recusada e nada muda.\n\n" +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado.\n\n" +
                 "Deseja continuar?",
                 "Confirmar alteração de collation"))

@@ -956,7 +956,7 @@ public class Modulo_Admin
             "    s.name AS Esquema, " +
             "    t.name AS Tabela, " +
             "    c.name AS Coluna, " +
-            "    'ALTER TABLE [' + s.name + '].[' + t.name + '] ALTER COLUMN [' + c.name + '] ' + " +
+            "    'ALTER TABLE ' + QUOTENAME(s.name) + '.' + QUOTENAME(t.name) + ' ALTER COLUMN ' + QUOTENAME(c.name) + ' ' + " +
             "    type_name(c.user_type_id) + " +
             "    CASE " +
             "        WHEN type_name(c.user_type_id) IN ('varchar', 'char', 'varbinary') " +
@@ -1070,18 +1070,13 @@ public class Modulo_Admin
     /// restrição única — ver <see cref="ObterIndicesQueReferenciamColunaAsync"/>),
     /// o SQL Server recusa o ALTER COLUMN enquanto o índice existir; pedido
     /// do usuário: "para as colunas se for preciso pode recriar o índice".
-    /// Por coluna, em 3 fases, reaproveitando Modulo_Indices (mesmo código
-    /// já usado antes de excluir um índice sem uso):
-    /// 1) gera o script de recriação de CADA índice dependente ANTES de
-    ///    excluir qualquer um (<see cref="Modulo_Indices.GerarScriptRecriacaoIndiceAsync"/>)
-    ///    — se algum tipo de índice não for suportado pela geração
-    ///    automática (COLUMNSTORE/XML/SPATIAL etc.), a coluna inteira é
-    ///    marcada como falha aqui, SEM excluir nada;
-    /// 2) só então exclui os índices (<see cref="Modulo_Indices.ExcluirIndiceAsync"/>);
-    /// 3) executa o ALTER COLUMN e, num finally, recria os índices
-    ///    removidos — mesmo se o ALTER falhar, sempre tenta devolver os
-    ///    índices que existiam (nunca deixa a coluna sem os índices que
-    ///    tinha por causa de uma alteração de collation que não deu certo).
+    /// Por coluna:
+    /// 1) lê e confere TODOS os índices dependentes
+    ///    (<see cref="Modulo_Indices.PrepararRecriacaoAsync"/>) — se algum não
+    ///    puder ser recriado igual, a coluna é marcada como falha sem nada ser alterado;
+    /// 2) exclui os índices, altera a coluna e recria os índices numa transação
+    ///    só (<see cref="ScriptIndice.MontarLoteCollation"/>). Falha, cancelamento
+    ///    ou queda no meio desfazem tudo daquela coluna.
     ///
     /// IMPORTANTE — o que este método NÃO faz: não executa nenhum ALTER
     /// DATABASE ... SET OFFLINE/ONLINE (isso é <see cref="AlterarCollationBancoAsync"/>,
@@ -1097,6 +1092,12 @@ public class Modulo_Admin
 
         foreach (var item in scripts)
         {
+            // Cancelado: as colunas seguintes não são tentadas.
+            if (ct.IsCancellationRequested)
+            {
+                break;
+            }
+
             var resultado = new ResultadoAlteracaoColunaDto
             {
                 Esquema = item.Esquema,
@@ -1104,138 +1105,48 @@ public class Modulo_Admin
                 Coluna = item.Coluna,
                 Script = item.ScriptAlteracao
             };
+            var rotulo = $"[{item.Esquema}].[{item.Tabela}].[{item.Coluna}]";
 
             try
             {
                 // item.Esquema junto: sem ele a busca casava por NOME de tabela
-                // em qualquer schema, então alterar "vendas.Cliente.Nome" também
-                // derrubava e recriava os índices de "dbo.Cliente" — caro,
-                // bloqueante e inútil (e, se a recriação falhasse, o estrago
-                // acontecia numa tabela que o usuário nem tinha escolhido).
+                // em qualquer schema e mexia nos índices da tabela homônima.
                 var indicesDependentes = await ObterIndicesQueReferenciamColunaAsync(nomeBanco, item.Tabela, item.Coluna, ct, item.Esquema);
 
-                // Nome qualificado para todas as operações de índice desta
-                // coluna — as consultas de metadados do Modulo_Indices resolvem
-                // o objeto por OBJECT_ID, que aceita "schema.tabela".
-                var tabelaQualificada = string.IsNullOrWhiteSpace(item.Esquema)
-                    ? item.Tabela
-                    : $"{item.Esquema}.{item.Tabela}";
+                // Cada parte no seu colchete: a tabela pode ter ponto no nome.
+                var tabela = $"[{IdentificadorSql.EscaparColchetes(item.Esquema)}].[{IdentificadorSql.EscaparColchetes(item.Tabela)}]";
 
-                // Fase 1: gera o script de recriação de TODOS os índices
-                // dependentes antes de excluir qualquer um — se algum tipo
-                // não for suportado, aborta aqui (nada foi excluído ainda).
-                var scriptsRecriacao = new Dictionary<string, string>();
+                // TODOS os índices são conferidos antes do primeiro comando.
+                var definicoes = new List<DefinicaoIndice>();
                 foreach (var nomeIndice in indicesDependentes)
                 {
-                    try
-                    {
-                        scriptsRecriacao[nomeIndice] = await _moduloIndices.GerarScriptRecriacaoIndiceAsync(tabelaQualificada, nomeIndice, nomeBanco, ct);
-                    }
-                    catch (Exception ex)
-                    {
-                        throw new InvalidOperationException(
-                            $"a coluna está no índice \"{nomeIndice}\", que não pôde ser preparado para recriação automática (nada foi alterado): {ex.Message}", ex);
-                    }
+                    definicoes.Add(await _moduloIndices.PrepararRecriacaoAsync(tabela, nomeIndice, nomeBanco, ct));
                 }
 
-                // Fase 2: só agora exclui os índices (já com o script de
-                // recriação de cada um em mãos).
-                //
-                // O script de recriação de CADA índice vai para o log ANTES de
-                // o índice ser excluído. Isso é deliberado: os scripts só
-                // existiam num dicionário em memória, então uma recriação
-                // malsucedida deixava o índice perdido sem nenhum registro de
-                // como refazê-lo. Como a tela grava estas mensagens num .txt, o
-                // DDL passa a sobreviver a qualquer falha (inclusive a um
-                // encerramento abrupto do programa no meio da operação).
-                foreach (var (nomeIndice, scriptRecriacao) in scriptsRecriacao)
+                foreach (var definicao in definicoes)
                 {
                     mensagens?.Report(
-                        $"[{item.Tabela}].[{item.Coluna}]: script para recriar o índice \"{nomeIndice}\" " +
-                        $"(guarde esta linha — é o que refaz o índice caso algo dê errado): {scriptRecriacao}");
-                    mensagens?.Report($"[{item.Tabela}].[{item.Coluna}]: removendo temporariamente o índice \"{nomeIndice}\"...");
-                    await _moduloIndices.ExcluirIndiceAsync(tabelaQualificada, nomeIndice, nomeBanco, ct: ct);
+                        $"{rotulo}: o índice \"{definicao.Nome}\" será removido e recriado. Script para recriá-lo: " +
+                        ScriptIndice.MontarRecriacao(definicao).Replace("\n", " "));
                 }
 
-                var indicesRecriados = new List<string>();
-                try
-                {
-                    // Fase 3: o ALTER COLUMN em si.
-                    await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
-                    MudarBancoSeInformado(conexao, nomeBanco);
-                    await using SqlCommand comando = conexao.CreateCommand();
-                    comando.CommandText = item.ScriptAlteracao;
-                    comando.CommandTimeout = 0;
-                    await comando.ExecuteNonQueryAsync(ct);
-                }
-                finally
-                {
-                    // Sempre tenta recriar os índices removidos, mesmo se o
-                    // ALTER COLUMN acima tiver falhado — nunca deixa a coluna
-                    // sem os índices que tinha por causa de uma alteração de
-                    // collation malsucedida.
-                    //
-                    // Dois cuidados que faltavam e custavam índices de verdade:
-                    //
-                    // 1) try/catch POR ÍNDICE. Antes era um foreach solto: se a
-                    //    recriação do primeiro índice falhasse, os demais nem
-                    //    chegavam a ser TENTADOS e ficavam perdidos junto. O
-                    //    caso clássico é sair de _CS_AS para _CI_AI e o índice
-                    //    UNIQUE (ou a PK) falhar com "duplicate key" porque
-                    //    'ABC' e 'abc' passaram a ser iguais — nada disso pode
-                    //    impedir os outros índices de voltarem.
-                    //
-                    // 2) CancellationToken.None. Antes usava o "ct" vivo: um
-                    //    cancelamento no meio interrompia justamente a etapa de
-                    //    recriação, ou seja, cancelar a operação garantia a
-                    //    perda dos índices já removidos.
-                    var falhasRecriacao = new List<string>();
-
-                    foreach (var (nomeIndice, scriptRecriacao) in scriptsRecriacao)
-                    {
-                        try
-                        {
-                            mensagens?.Report($"[{item.Tabela}].[{item.Coluna}]: recriando o índice \"{nomeIndice}\"...");
-                            await using SqlConnection conexaoRecriar = await _conexao.AbrirConexaoAsync(CancellationToken.None);
-                            MudarBancoSeInformado(conexaoRecriar, nomeBanco);
-                            await using SqlCommand comandoRecriar = conexaoRecriar.CreateCommand();
-                            comandoRecriar.CommandText = scriptRecriacao;
-                            comandoRecriar.CommandTimeout = 0;
-                            await comandoRecriar.ExecuteNonQueryAsync(CancellationToken.None);
-                            indicesRecriados.Add(nomeIndice);
-                        }
-                        catch (Exception exRecriacao)
-                        {
-                            falhasRecriacao.Add($"\"{nomeIndice}\" ({exRecriacao.Message}) — script: {scriptRecriacao}");
-                            mensagens?.Report(
-                                $"FALHA ao recriar o índice \"{nomeIndice}\" em [{item.Tabela}]: {exRecriacao.Message}. " +
-                                $"O índice continua REMOVIDO. Script para recriá-lo à mão: {scriptRecriacao}");
-                        }
-                    }
-
-                    if (falhasRecriacao.Count > 0)
-                    {
-                        // Erro em destaque: a coluna pode até ter sido alterada
-                        // com sucesso, mas a tabela ficou sem índice(s) — e num
-                        // caso desses pode ser a própria chave primária.
-                        var aviso =
-                            $"ATENÇÃO: a tabela [{item.Tabela}] ficou SEM {falhasRecriacao.Count} índice(s) que foram " +
-                            $"removidos para a alteração de collation e não puderam ser recriados: " +
-                            $"{string.Join(" | ", falhasRecriacao)}";
-                        mensagens?.Report(aviso);
-                        resultado.IndicesNaoRecriados = string.Join(" | ", falhasRecriacao);
-                    }
-                }
+                // Exclusão, ALTER COLUMN e recriação numa transação só: se algo
+                // falhar, for cancelado ou o programa cair, o SQL Server desfaz tudo.
+                await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
+                MudarBancoSeInformado(conexao, nomeBanco);
+                await Conectar_SQL.ExecutarLoteEmTransacaoAsync(
+                    conexao, ScriptIndice.MontarLoteCollation(definicoes, item.ScriptAlteracao), ct);
 
                 resultado.Sucesso = true;
-                resultado.IndicesRecriados = indicesRecriados.Count > 0 ? string.Join(", ", indicesRecriados) : null;
-                mensagens?.Report($"OK: [{item.Esquema}].[{item.Tabela}].[{item.Coluna}]");
+                resultado.IndicesRecriados = definicoes.Count > 0 ? string.Join(", ", definicoes.Select(d => d.Nome)) : null;
+                mensagens?.Report($"OK: {rotulo}");
             }
             catch (Exception ex)
             {
+                var motivo = ct.IsCancellationRequested ? "Operação cancelada." : ex.Message;
                 resultado.Sucesso = false;
-                resultado.MensagemErro = ex.Message;
-                mensagens?.Report($"FALHA: [{item.Esquema}].[{item.Tabela}].[{item.Coluna}] — {ex.Message}");
+                resultado.MensagemErro = $"{motivo} Nada foi alterado nesta coluna; os índices continuam como estavam.";
+                mensagens?.Report($"FALHA: {rotulo} — {resultado.MensagemErro}");
             }
 
             resultados.Add(resultado);

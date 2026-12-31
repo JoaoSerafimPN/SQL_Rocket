@@ -696,6 +696,141 @@ public class Modulo_Indices
         mensagens?.Report($"Índice \"{nomeIndice}\" excluído com sucesso.");
     }
 
+    /// <summary>
+    /// Lê tudo o que é preciso para excluir o índice e recriá-lo igual
+    /// (<see cref="ScriptIndice"/>). Recusa, antes de qualquer alteração, o índice
+    /// que não poderia voltar sem perder alguma coisa.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Índice não encontrado ou recusado, com o motivo.</exception>
+    public async Task<DefinicaoIndice> PrepararRecriacaoAsync(string nomeTabela, string nomeIndice, string? nomeBanco = null, CancellationToken ct = default)
+    {
+        await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
+        MudarBancoSeInformado(conexao, nomeBanco);
+        var tabela = IdentificadorSql.Qualificar(nomeTabela);
+
+        // "SELECT *" e coluna procurada pelo nome: sys.indexes, sys.stats e sys.partitions
+        // ganham colunas a cada versão, e citar uma que não existe dá erro no servidor antigo.
+        var indice = (await LerLinhasAsync(conexao,
+            "SELECT OBJECT_SCHEMA_NAME(O.object_id) AS esquema_, O.name AS tabela_, O.type AS tipo_objeto_, IX.* " +
+            "FROM sys.indexes AS IX JOIN sys.objects AS O ON O.object_id = IX.object_id " +
+            "WHERE IX.object_id = OBJECT_ID(@tabela) AND IX.name = @indice;",
+            ct, ("@tabela", tabela), ("@indice", nomeIndice))).SingleOrDefault()
+            ?? throw new InvalidOperationException($"Índice \"{nomeIndice}\" não encontrado na tabela \"{nomeTabela}\".");
+
+        var parametros = new (string, object)[] { ("@tabela", tabela), ("@id", indice["index_id"]!) };
+        const string DoIndice = "WHERE object_id = OBJECT_ID(@tabela) AND ";
+
+        var estatistica = (await LerLinhasAsync(conexao, "SELECT * FROM sys.stats " + DoIndice + "stats_id = @id;", ct, parametros))
+            .SingleOrDefault()
+            ?? throw new InvalidOperationException($"Não foi possível ler a estatística do índice \"{nomeIndice}\".");
+        var particoes = await LerLinhasAsync(conexao, "SELECT * FROM sys.partitions " + DoIndice + "index_id = @id;", ct, parametros);
+        var espaco = (await LerLinhasAsync(conexao, "SELECT name, type FROM sys.data_spaces WHERE data_space_id = @id;",
+            ct, ("@id", indice["data_space_id"]!))).SingleOrDefault();
+        // Sem linha quando o índice é de uma view.
+        var dadosTabela = (await LerLinhasAsync(conexao, "SELECT * FROM sys.tables WHERE object_id = OBJECT_ID(@tabela);",
+            ct, ("@tabela", tabela))).SingleOrDefault();
+
+        var outroDesabilitado = await LerLinhasAsync(conexao,
+            "SELECT TOP (1) 1 AS x FROM sys.indexes " + DoIndice + "index_id <> @id AND is_disabled = 1;", ct, parametros);
+        var descricoes = await LerLinhasAsync(conexao,
+            "SELECT TOP (1) 1 AS x FROM sys.extended_properties " +
+            "WHERE (class = 7 AND major_id = OBJECT_ID(@tabela) AND minor_id = @id) " +
+            "   OR (class = 1 AND minor_id = 0 AND major_id IN (SELECT object_id FROM sys.key_constraints " +
+            "       WHERE parent_object_id = OBJECT_ID(@tabela) AND unique_index_id = @id));", ct, parametros);
+        var estrangeiras = await LerLinhasAsync(conexao,
+            "SELECT name, ISNULL(QUOTENAME(OBJECT_SCHEMA_NAME(parent_object_id)) + '.' + " +
+            "    QUOTENAME(OBJECT_NAME(parent_object_id)), N'(sem permissão para ver)') AS tabela_ " +
+            "FROM sys.foreign_keys WHERE referenced_object_id = OBJECT_ID(@tabela) AND key_index_id = @id;", ct, parametros);
+        var colunas = await LerLinhasAsync(conexao,
+            "SELECT C.name, IC.is_descending_key, IC.is_included_column " +
+            "FROM sys.index_columns AS IC " +
+            "JOIN sys.columns AS C ON C.object_id = IC.object_id AND C.column_id = IC.column_id " +
+            "WHERE IC.object_id = OBJECT_ID(@tabela) AND IC.index_id = @id " +
+            "  AND (IC.is_included_column = 1 OR IC.key_ordinal > 0) " +
+            "ORDER BY IC.is_included_column, IC.key_ordinal, IC.index_column_id;", ct, parametros);
+
+        // Coluna que a versão do servidor não tem vale "não".
+        static object? Valor(Dictionary<string, object?> linha, string coluna) => linha.GetValueOrDefault(coluna);
+        static bool Sim(Dictionary<string, object?>? linha, string coluna) =>
+            linha is not null && Valor(linha, coluna) is { } valor && Convert.ToBoolean(valor);
+
+        var definicao = new DefinicaoIndice
+        {
+            Esquema = (string)indice["esquema_"]!,
+            Tabela = (string)indice["tabela_"]!,
+            Nome = (string)indice["name"]!,
+            Tipo = (string)indice["type_desc"]!,
+            Unico = Sim(indice, "is_unique"),
+            ChavePrimaria = Sim(indice, "is_primary_key"),
+            RestricaoUnica = Sim(indice, "is_unique_constraint"),
+            Colunas = colunas.Where(c => !Sim(c, "is_included_column"))
+                .Select(c => new ColunaIndiceDto { Nome = (string)c["name"]!, Descendente = Sim(c, "is_descending_key") })
+                .ToList(),
+            Incluidas = colunas.Where(c => Sim(c, "is_included_column")).Select(c => (string)c["name"]!).ToList(),
+            Filtro = Valor(indice, "filter_definition") as string,
+            FillFactor = Convert.ToInt32(indice["fill_factor"]),
+            PadIndex = Sim(indice, "is_padded"),
+            IgnorarChaveDuplicada = Sim(indice, "ignore_dup_key"),
+            SemRecalculoEstatistica = Sim(estatistica, "no_recompute"),
+            BloqueioDeLinha = Sim(indice, "allow_row_locks"),
+            BloqueioDePagina = Sim(indice, "allow_page_locks"),
+            OtimizarChaveSequencial = Sim(indice, "optimize_for_sequential_key"),
+            Compressao = particoes.Count > 0 ? Valor(particoes[0], "data_compression_desc") as string : null,
+            Filegroup = espaco?["name"] as string,
+            ChavesEstrangeiras = estrangeiras
+                .Select(f => new ChaveEstrangeiraDependente((string)f["name"]!, (string)f["tabela_"]!))
+                .ToList(),
+            Particionado = particoes.Count > 1 || (espaco?["type"] as string)?.Trim() == "PS",
+            Desabilitado = Sim(indice, "is_disabled"),
+            OutroIndiceDesabilitado = outroDesabilitado.Count > 0,
+            Hipotetico = Sim(indice, "is_hypothetical"),
+            CriadoPeloAjusteAutomatico = Sim(indice, "auto_created"),
+            CompressaoXml = particoes.Any(p => Sim(p, "xml_compression")),
+            SuprimeAvisoDeDuplicada = Sim(indice, "suppress_dup_key_messages"),
+            AmostraFixaNaEstatistica = Sim(estatistica, "has_persisted_sample"),
+            TemDescricao = descricoes.Count > 0,
+            EmViewIndexada = ((string)indice["tipo_objeto_"]!).Trim() == "V",
+            TabelaComFilestream = dadosTabela is not null && Valor(dadosTabela, "filestream_data_space_id") is not null,
+            TabelaEmMemoria = Sim(dadosTabela, "is_memory_optimized")
+        };
+
+        var motivos = ScriptIndice.MotivosParaRecusar(definicao);
+        if (motivos.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"O índice \"{nomeIndice}\" não pode ser excluído e recriado sem perder alguma coisa: {string.Join("; ", motivos)}.");
+        }
+
+        return definicao;
+    }
+
+    /// <summary>Linhas como nome da coluna → valor (nulo para NULL).</summary>
+    private static async Task<List<Dictionary<string, object?>>> LerLinhasAsync(
+        SqlConnection conexao, string sql, CancellationToken ct, params (string Nome, object Valor)[] parametros)
+    {
+        await using var comando = conexao.CreateCommand();
+        comando.CommandText = sql;
+        foreach (var (nome, valor) in parametros)
+        {
+            comando.Parameters.AddWithValue(nome, valor);
+        }
+
+        var linhas = new List<Dictionary<string, object?>>();
+        await using var leitor = await comando.ExecuteReaderAsync(ct);
+        while (await leitor.ReadAsync(ct))
+        {
+            var linha = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < leitor.FieldCount; i++)
+            {
+                linha[leitor.GetName(i)] = leitor.IsDBNull(i) ? null : leitor.GetValue(i);
+            }
+
+            linhas.Add(linha);
+        }
+
+        return linhas;
+    }
+
     private sealed record MetadadosIndice(
         string Schema, bool EhUnico, bool EhChavePrimaria, bool EhRestricaoUnica, string TipoDesc, string? FiltroDefinicao);
 

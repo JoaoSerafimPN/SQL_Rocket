@@ -20,26 +20,9 @@ public sealed class ResultadoAlteracaoColunaDto
     public string? MensagemErro { get; set; }
 
     /// <summary>
-    /// Nomes dos índices que precisaram ser removidos temporariamente e
-    /// foram recriados automaticamente para permitir este ALTER COLUMN
-    /// (separados por vírgula) — nulo quando a coluna não participava de
-    /// nenhum índice. Só preenchido quando <see cref="Sucesso"/> é
-    /// verdadeiro (uma falha na recriação vira
-    /// <see cref="IndicesNaoRecriados"/>).
+    /// Nomes dos índices removidos e recriados na mesma transação deste ALTER
+    /// COLUMN (separados por vírgula) — nulo quando a coluna não participava de
+    /// nenhum índice ou quando <see cref="Sucesso"/> é falso (nada mudou).
     /// </summary>
     public string? IndicesRecriados { get; set; }
-
-    /// <summary>
-    /// Índices que foram removidos para permitir o ALTER COLUMN e que NÃO
-    /// puderam ser recriados — cada um com o motivo da falha e o script para
-    /// recriá-lo à mão. Nulo no caso normal (todos voltaram).
-    ///
-    /// Existe porque uma tabela pode terminar a operação sem um índice (ou sem
-    /// a própria chave primária): o caso típico é sair de uma collation
-    /// case-sensitive para uma case-insensitive e o índice UNIQUE recusar a
-    /// recriação com "duplicate key", já que 'ABC' e 'abc' passaram a ser
-    /// iguais. Isso precisa aparecer em destaque no log/tela, e não sumir
-    /// junto com a exceção da primeira falha.
-    /// </summary>
-    public string? IndicesNaoRecriados { get; set; }
 }
