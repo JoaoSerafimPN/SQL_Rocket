@@ -156,6 +156,25 @@ public static class AnalisadorBoasPraticas
             .Select(g => (g.Key, g.ToList()))
             .ToList();
 
+    /// <summary>
+    /// O texto da pergunta única, fora de Produção: os bancos que os comandos
+    /// críticos podem atingir e, em cada linha, o banco daquele comando.
+    /// </summary>
+    /// <param name="linhaBase">Linha do editor em que o script executado começa.</param>
+    public static string DescreverBancos(IReadOnlyList<AvisoBoaPraticaDto> criticos, string bancoDaAba, int linhaBase = 1)
+    {
+        const int Maximo = 8;
+        static string Nome(string banco) => banco.Length == 0 ? "não identificado" : banco;
+
+        var bancos = AgruparPorBanco(criticos, bancoDaAba).Select(g => Nome(g.Banco));
+        var linhas = criticos.Take(Maximo).Select(a =>
+            $"Linha {a.Linha + linhaBase - 1} " +
+            $"({string.Join(" ou ", a.Bancos.Select(b => Nome(b ?? bancoDaAba)).Distinct(StringComparer.Ordinal))}): {a.Problema}");
+
+        return $"Bancos atingidos: {string.Join(", ", bancos)}\n\n{string.Join("\n", linhas)}" +
+               (criticos.Count > Maximo ? $"\n... e mais {criticos.Count - Maximo}." : string.Empty);
+    }
+
     // ----------------------------------------------------------------
     // Leitura da estrutura
     // ----------------------------------------------------------------

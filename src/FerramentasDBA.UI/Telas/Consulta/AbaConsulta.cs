@@ -593,9 +593,28 @@ internal sealed class AbaConsulta : UserControl
         }
 
         // Em Produção, uma confirmação por banco atingido; nos outros ambientes,
-        // uma pergunta só. Basta cancelar uma para nada rodar.
+        // uma pergunta só, com todos os bancos. Basta cancelar uma para nada rodar.
         var configuracao = _conectar.ConfiguracaoAtual;
-        if (configuracao?.EhProducao == true && criticos.FirstOrDefault(a => a.Bancos.Contains(string.Empty)) is { } semBanco)
+        var sobreTransacao = (_chkTransacao.Checked
+                ? "\n\nVai rodar em transação: você poderá desfazer depois."
+                : "\n\nSem transação, isso NÃO poderá ser desfeito.") +
+            "\n\nExecutar mesmo assim?";
+
+        if (configuracao?.EhProducao != true)
+        {
+            var texto = AnalisadorBoasPraticas.DescreverBancos(criticos, _sessao.Banco, _linhaBase) +
+                (criticos.Any(a => a.Bancos.Count > 1) ? $"\n\nSe o USE não trocar o banco, o comando roda em {_sessao.Banco}." : string.Empty) +
+                sobreTransacao;
+            if (!ConfirmacaoDestrutiva.Perguntar(FindForm(), configuracao, null, texto, "SQL Rocket — comando perigoso"))
+            {
+                _abasResultado.SelectedTab = _abaPraticas;
+                return false;
+            }
+
+            return true;
+        }
+
+        if (criticos.FirstOrDefault(a => a.Bancos.Contains(string.Empty)) is { } semBanco)
         {
             _abasResultado.SelectedTab = _abaPraticas;
             MessageBox.Show(FindForm(),
@@ -606,10 +625,7 @@ internal sealed class AbaConsulta : UserControl
             return false;
         }
 
-        var porBanco = configuracao?.EhProducao == true
-            ? AnalisadorBoasPraticas.AgruparPorBanco(criticos, _sessao.Banco)
-            : new() { (_sessao.Banco, criticos) };
-        foreach (var (banco, doBanco) in porBanco)
+        foreach (var (banco, doBanco) in AnalisadorBoasPraticas.AgruparPorBanco(criticos, _sessao.Banco))
         {
             // Banco escrito no comando vem sozinho na lista; mais de um é por causa de USE.
             var temUse = banco == _sessao.Banco && doBanco.Any(a => a.Bancos.Count > 1);
@@ -617,10 +633,7 @@ internal sealed class AbaConsulta : UserControl
                 string.Join("\n", doBanco.Take(8).Select(a => $"Linha {a.Linha + _linhaBase - 1}: {a.Problema}")) +
                 (doBanco.Count > 8 ? $"\n... e mais {doBanco.Count - 8}." : string.Empty) +
                 (temUse ? "\n\nSe o USE não trocar o banco, o comando roda neste." : string.Empty) +
-                (_chkTransacao.Checked
-                    ? "\n\nVai rodar em transação: você poderá desfazer depois."
-                    : "\n\nSem transação, isso NÃO poderá ser desfeito.") +
-                "\n\nExecutar mesmo assim?";
+                sobreTransacao;
 
             if (!ConfirmacaoDestrutiva.Confirmar(FindForm(), configuracao, banco, mensagem, "SQL Rocket — comando perigoso"))
             {

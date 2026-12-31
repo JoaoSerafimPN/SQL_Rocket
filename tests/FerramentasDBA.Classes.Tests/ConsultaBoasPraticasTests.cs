@@ -190,6 +190,32 @@ public class ConsultaBoasPraticasTests
     }
 
     [Theory]
+    [InlineData("DELETE FROM dbo.T", "Teste", "Teste", "Linha 1 (Teste): ")]
+    [InlineData("DROP TABLE Vendas.dbo.T", "Teste", "Vendas", "Linha 1 (Vendas): ")]
+    [InlineData("DROP TABLE Vendas.dbo.X;\nDELETE FROM dbo.T", "Teste", "Vendas, Teste", "Linha 2 (Teste): ")]
+    [InlineData("USE Vendas; DELETE FROM dbo.T", "Teste", "Teste, Vendas", "Linha 1 (Teste ou Vendas): ")]
+    [InlineData("DBCC SHRINKDATABASE(@b)", "Teste", "não identificado", "Linha 1 (não identificado): ")]
+    public void DescreverBancos_DizOsBancosEODeCadaLinha(string sql, string bancoDaAba, string bancos, string linha)
+    {
+        var texto = AnalisadorBoasPraticas.DescreverBancos(Criticos(sql), bancoDaAba);
+
+        Assert.StartsWith($"Bancos atingidos: {bancos}\n", texto);
+        Assert.Contains(linha, texto);
+    }
+
+    [Fact]
+    public void DescreverBancos_SomaALinhaDaSelecao_ELimitaAOito()
+    {
+        var sql = string.Concat(Enumerable.Repeat("DELETE FROM dbo.T;\n", 10));
+
+        var texto = AnalisadorBoasPraticas.DescreverBancos(Criticos(sql), "Teste", linhaBase: 5);
+
+        Assert.Contains("Linha 5 (Teste)", texto);
+        Assert.DoesNotContain("Linha 13 ", texto);
+        Assert.EndsWith("... e mais 2.", texto);
+    }
+
+    [Theory]
     [InlineData("USE Vendas; DELETE FROM dbo.T", "Teste", "Teste,Vendas")]
     [InlineData("USE Vendas; DELETE FROM dbo.T", "Vendas", "Vendas")]
     [InlineData("USE Vendas; DELETE FROM dbo.T", "vendas", "vendas,Vendas")]
