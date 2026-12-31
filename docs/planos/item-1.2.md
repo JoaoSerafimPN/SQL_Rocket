@@ -1,6 +1,6 @@
 # Item 1.2 — Conexão marcada como Produção, Homologação ou Desenvolvimento
 
-Situação: **plano aprovado pelo João** (respostas na seção 6). Nada foi implementado ainda.
+Situação: **tarefas 1 a 9 implementadas; revisão com correções pendentes** (seção 7).
 Ponto de partida conferido: build em Release sem erros e 261 testes passando.
 
 ## 1. Objetivo e critério de pronto
@@ -235,3 +235,106 @@ que possa ser perdido.
 4. **Posso seguir antes do item 1.1?** O roteiro manda testar o editor num servidor real antes de tudo, e o 1.1 está
    aberto. O 1.2 não depende dele, então recomendo seguir e fazer os dois testes juntos, antes da versão 1.1.0.
    **Resposta do João: sim.**
+
+## 7. Revisão
+
+Revisados os commits 566ee0a a 12485a6. Build completo: 0 erros, 1 aviso (CA1416 em `Modulo_Informacoes.cs`, anterior ao
+item). Testes: 320 passando. Nada foi executado contra um SQL Server. As telas não foram abertas: a parte visual depende
+do teste manual. Os achados do analisador vêm da leitura do código; cada tarefa começa pelo teste que mostra a falha.
+
+**Resultado: não concluir ainda.** As telas (restore, shrink, exclusão em lote e collation) estão corretas. No editor de
+consultas ainda há script crítico que roda em Produção sem pedir nome nenhum, ou pedindo o nome errado.
+
+### Critérios de pronto
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| C1 | Atendido | `Login_SQL.cs` grava, recupera e exige o ambiente; mudar o servidor limpa a escolha |
+| C2 | Atendido | Teste com JSON antigo, sem o campo |
+| C3 | Atendido no código | Faixa é o último controle da janela, fora da área que troca de tela; falta ver aberta |
+| C4 | **Parcial** | Os 8 pontos das telas atendem. O editor falha nos casos G1 a G4 |
+| C5 | Atendido | `ConfirmacaoDestrutiva` mantém Sim/Não, com "Não" como padrão |
+| C6 | Atendido | Números acima |
+
+Conferido também: cancelar, Esc, X e nome errado devolvem falso; nas telas, o banco confirmado é a mesma variável da
+execução; no editor, o texto analisado é o mesmo que roda.
+
+### Problemas
+
+Todos em `src/FerramentasDBA.Classes/Consulta/AnalisadorBoasPraticas.cs`.
+
+- **G1, grave: comando crítico não é visto e roda sem pergunta, em qualquer ambiente.** Já existia antes do item.
+  - Linha 276: `DELETE` ou `UPDATE` logo depois de `ON` é tomado por `ON DELETE CASCADE`. Então `SET NOCOUNT ON`, quebra de
+    linha e `DELETE FROM dbo.Pedido` não pergunta nada, e passa também pelo "Somente leitura". É um começo comum de script.
+  - Linha 257: depois de `GRANT VIEW SERVER STATE TO x` (sem `ON`), ou de `WITH GRANT OPTION`, tudo até o próximo `;` é ignorado.
+  - Linha 143: a análise não recomeça no `GO`, mas a execução sim. Um parêntese ou `CASE` sem fim num lote esconde os lotes
+    seguintes, que rodam mesmo com o erro do primeiro.
+- **G2, grave: `DROP TABLE #t, dbo.Pedido` não pergunta** (linha 372). Só o primeiro nome é olhado.
+- **G3, grave: banco em variável ou número pede o nome da aba** (linhas 399 e 405). `RESTORE DATABASE @banco` e
+  `DBCC SHRINKDATABASE (5)` atingem um banco que o programa não sabe qual é. Pela D7, em Produção deve recusar.
+- **G4, grave: `USE` que não roda** (linhas 72 e 339), levantado pelo desenvolvedor. A execução segue para o próximo `GO`
+  depois de um `USE` com erro, então `USE Vendsa` + `GO` + `DELETE FROM dbo.T` pede "Vendsa" e apaga no banco da aba. No Azure
+  SQL, onde `USE` não troca de banco, isso acontece até com o nome certo. Ver a decisão abaixo.
+- **M1, limite já aprovado (tarefa 7):** `UPDATE p ... FROM Vendas.dbo.Pedido p` pede o banco da aba e altera `Vendas`.
+
+Segurança: nenhum T-SQL novo, nenhum valor concatenado, nenhuma senha ou chave no código.
+
+Desvios declarados, aceitos: o texto "Ex: master" cabe no campo menor, e a explicação continua na dica de tela; um aviso
+por banco no `DROP` segue a D8.
+
+### Decisão do João
+
+**Quando o banco vier de um `USE`, pedir também o nome do banco da aba?** Recomendo sim, com um ajuste: pedir o da aba e o de
+**cada** `USE` anterior ao comando. Só com o último, `USE A` + `GO` + `USE Errado` + `GO` + `DELETE` ainda apagaria em `A` sem
+pedir "A". Se os nomes forem iguais, há uma pergunta só.
+
+Isso muda o que foi aprovado: a D8 ("não o da aba"), o aceite da tarefa 9 e o passo 11 do teste manual. O custo é digitar
+dois nomes em `USE X; DELETE ...` com a aba em outro banco; com a aba já em `X`, é um só. Se a resposta for não, o caso fica
+registrado como limite na documentação.
+
+### Correções
+
+Obrigatórias. As quatro mexem no mesmo arquivo: uma por vez, nesta ordem.
+
+- [ ] **R1. `[sonnet]` Não perder comando crítico depois de `ON`, `GRANT` e `GO`** (G1)
+  - `ON DELETE`/`ON UPDATE` só é regra de chave estrangeira quando a palavra seguinte é `CASCADE`, `NO` ou `SET`.
+  - `GRANT`, `DENY` e `REVOKE` deixam de engolir comandos ao encontrar `ON`, `TO` ou `FROM`; o `GRANT` de `WITH GRANT OPTION` não
+    inicia comando.
+  - `LerComandos` passa a ler lote a lote com `LeitorTSql.SepararLotes`, o mesmo da execução, somando `LinhaInicial - 1` às linhas.
+    `SepararLotes` lança exceção em `GO` acima do limite: manter o comportamento de hoje (mensagem na tela, nada roda).
+  - Arquivos: `AnalisadorBoasPraticas.cs`, `ConsultaBoasPraticasTests.cs`.
+  - Dependência: nenhuma.
+  - Aceite: testes acusam `DELETE` depois de `SET NOCOUNT ON`, de `GRANT ... TO x`, de `WITH GRANT OPTION` e de um lote com parêntese
+    aberto, com a linha certa; "Somente leitura" também lista o primeiro; `ON DELETE CASCADE` segue sem aviso.
+- [ ] **R2. `[sonnet]` `DROP` com tabela temporária e tabela comum** (G2)
+  - Conferir se é temporária para cada nome da lista, não só para o primeiro.
+  - Arquivos: os mesmos. Dependência: R1.
+  - Aceite: `DROP TABLE #t, dbo.Pedido` e a ordem inversa geram um aviso; `DROP TABLE #a, #b` não gera.
+- [ ] **R3. `[sonnet]` Banco não identificado é recusado em Produção** (G3)
+  - Em `RESTORE` com variável e `SHRINKDATABASE` com variável ou número diferente de 0, usar `Banco = ""` (não identificado),
+    distinto de `null` (banco da aba). Registrar isso no comentário de `AvisoBoaPraticaDto.Banco`.
+  - Em `PodeExecutar`, em Produção, avisar "Escreva o nome do banco no comando" com a linha, e não executar.
+  - Arquivos: os mesmos, mais `Models/AvisoBoaPraticaDto.cs` e `Telas/Consulta/AbaConsulta.cs`. Dependência: R2.
+  - Aceite: testes para os dois comandos e para `SHRINKDATABASE (0)`, que continua no banco em uso. Fora de Produção, Sim/Não.
+- [ ] **R4. `[sonnet]` Pedir o banco da aba e o de cada `USE` anterior** (G4) *(só com o sim do João)*
+  - Trocar `Banco` por uma lista: um item quando o comando escreve o banco; senão, o da aba e o de cada `USE` anterior, sem repetir.
+  - Em `PodeExecutar`, pedir cada nome distinto. Quando houver `USE`, explicar na pergunta: "Se o USE falhar, o comando roda neste
+    banco". Atualizar os testes, a D8, o aceite da tarefa 9 e o passo 11.
+  - Arquivos: os mesmos da R3 e este plano. Dependência: R3.
+  - Aceite: `USE A; GO; USE B; GO; DELETE FROM dbo.T` informa aba, A e B; `DELETE FROM Vendas.dbo.T` informa só Vendas.
+
+Opcional:
+
+- [ ] **R5. `[sonnet]` Banco escrito no `FROM` quando o alvo é um apelido** (M1). Se o alvo tem uma parte só e é apelido de
+  `banco.schema.tabela` no `FROM`, usar esse banco. Mesmos arquivos da R1. Dependência: R4, ou R3 se a R4 não for feita.
+
+Depois das correções: tarefa 10, incluindo em §8.4 os limites que restarem (`EXEC`, procedure, apelido e, se for o caso, `USE`).
+
+### Acréscimos ao teste manual
+
+Mesmo banco de teste e conexão marcada como "Produção" da seção 5:
+
+13. `SET NOCOUNT ON`, quebra de linha, `DELETE FROM dbo.TabelaDeTeste`: pede o nome (R1).
+14. `RESTORE DATABASE @banco FROM DISK = 'x'`: recusa e pede para escrever o nome (R3).
+15. `USE BancoQueNaoExiste` + `GO` + `DELETE FROM dbo.TabelaDeTeste`: pede também o banco da aba; cancele nele e nada roda (R4).
+16. Veja a tela de login e a janela de confirmação na escala do Windows que você usa (125% ou 150%): nada cortado.
