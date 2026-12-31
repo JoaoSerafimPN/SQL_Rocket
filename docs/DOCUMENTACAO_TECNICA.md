@@ -313,6 +313,9 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
   barreira de segurança. Quem protege os dados é a permissão do login.
 - Regra nova: acrescente em `AnalisadorBoasPraticas` e cubra em `ConsultaBoasPraticasTests` um
   caso que acusa e um parecido que **não** deve acusar.
+- **`AutocompletarSql`** decide, só pelo texto, o que cabe na posição do cursor. As colunas são
+  buscadas uma vez por tabela e guardadas até a lista de objetos ser recarregada, o que acontece
+  sozinho depois de `CREATE`, `ALTER` ou `DROP`.
 - **`TelaConsulta`** é a única tela que o `Menu_Raiz` guarda e reaproveita, para o texto não se
   perder ao navegar.
 

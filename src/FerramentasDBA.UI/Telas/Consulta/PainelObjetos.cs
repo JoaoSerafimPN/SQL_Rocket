@@ -82,6 +82,12 @@ internal sealed class PainelObjetos : UserControl
 
     public event EventHandler<string>? AcrescentarScript;
 
+    /// <summary>Objetos do banco atual, também usados pelo autocompletar.</summary>
+    public IReadOnlyList<ObjetoBancoDto> Objetos => _objetos;
+
+    /// <summary>A lista foi recarregada: colunas guardadas antes podem estar velhas.</summary>
+    public event EventHandler? ListaMudou;
+
     private ObjetoBancoDto? ObjetoSelecionado => _arvore.SelectedNode?.Tag as ObjetoBancoDto;
 
     public async Task CarregarAsync()
@@ -99,6 +105,7 @@ internal sealed class PainelObjetos : UserControl
 
             _objetos = objetos;
             Montar();
+            ListaMudou?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {

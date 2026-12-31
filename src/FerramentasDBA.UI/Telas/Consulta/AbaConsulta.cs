@@ -59,6 +59,10 @@ internal sealed class AbaConsulta : UserControl
     private readonly ContextMenuStrip _menuModelos = new();
     private readonly System.Windows.Forms.Timer _relogio = new() { Interval = 500 };
 
+    // Colunas já buscadas para o autocompletar, por tabela.
+    private readonly Dictionary<ObjetoBancoDto, IReadOnlyList<ColunaObjetoDto>> _colunas = new();
+    private readonly CancellationTokenSource _ctsAba = new();
+
     private CancellationTokenSource? _ctsExecucao;
     private DateTime _inicioExecucao;
     private string _textoEstado = "Pronto.";
@@ -83,7 +87,7 @@ internal sealed class AbaConsulta : UserControl
         _abasResultado.TabPages.AddRange(new[] { _abaGrades, _abaMensagens, _abaPraticas, _abaPlano });
         _abaMensagens.Controls.Add(_txtMensagens);
         _abaPraticas.Controls.Add(_gradePraticas);
-        MostrarAviso(_abaGrades, "Escreva a consulta e pressione F5. Com um trecho selecionado, só ele é executado.");
+        MostrarAviso(_abaGrades, "Escreva a consulta e pressione F5. Ctrl+Espaço mostra tabelas e colunas. Com um trecho selecionado, só ele é executado.");
         MostrarAviso(_abaPlano, "Use \"Plano estimado\" (não executa nada) ou marque \"Incluir plano real\".");
 
         // O Fill entra primeiro; os de borda, depois (mesma regra do resto do app).
@@ -198,6 +202,7 @@ internal sealed class AbaConsulta : UserControl
     {
         if (disposing)
         {
+            _ctsAba.Cancel();
             _ctsExecucao?.Cancel();
             _relogio.Dispose();
             _dica.Dispose();
@@ -291,6 +296,8 @@ internal sealed class AbaConsulta : UserControl
                 TituloMudou?.Invoke(this, EventArgs.Empty);
             }
         };
+        _editor.BuscarSugestoes = BuscarSugestoesAsync;
+        _objetos.ListaMudou += (_, _) => _colunas.Clear();
         _objetos.InserirTexto += (_, texto) => _editor.InserirNoCursor(texto);
         _objetos.AcrescentarScript += (_, texto) => _editor.AcrescentarNoFim(texto);
         _relogio.Tick += (_, _) => AtualizarEstado();
@@ -388,9 +395,41 @@ internal sealed class AbaConsulta : UserControl
             MostrarResultado(resultado, somentePlano);
         }
 
+        // CREATE, ALTER e DROP mudam o que o painel e o autocompletar mostram.
+        if (!somentePlano && AnalisadorBoasPraticas.MudaEstrutura(script))
+        {
+            _ = _objetos.CarregarAsync();
+        }
+
         SelecionarBancoAtual();
         AtualizarEstado();
         _editor.Focar();
+    }
+
+    private async Task<(int Inicio, IReadOnlyList<SugestaoSql> Itens)?> BuscarSugestoesAsync(string script, int cursor)
+    {
+        var objetos = _objetos.Objetos;
+        if (AutocompletarSql.Analisar(script, cursor, objetos) is not { } contexto)
+        {
+            return null;
+        }
+
+        foreach (var tabela in AutocompletarSql.TabelasNecessarias(contexto).Where(t => !_colunas.ContainsKey(t)).Take(10).ToList())
+        {
+            try
+            {
+                _colunas[tabela] = await _sessao.ListarColunasAsync(tabela, _ctsAba.Token);
+            }
+            catch (Exception)
+            {
+                // Quem está digitando não deve ser interrompido por uma falha
+                // aqui: segue sem as colunas desta tabela.
+                break;
+            }
+        }
+
+        return (contexto.Inicio, AutocompletarSql.Sugerir(contexto, objetos,
+            t => _colunas.TryGetValue(t, out var colunas) ? colunas : Array.Empty<ColunaObjetoDto>()));
     }
 
     private bool PodeExecutar(string script, List<AvisoBoaPraticaDto> avisos)

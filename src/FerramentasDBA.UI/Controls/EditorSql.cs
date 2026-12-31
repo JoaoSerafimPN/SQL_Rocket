@@ -32,6 +32,11 @@ public sealed class EditorSql : Panel
     private DateTime _ultimaEdicao = DateTime.MinValue;
     private bool _alterandoPorCodigo;
 
+    private readonly ListaSugestoes _lista = new() { Visible = false };
+    private int _inicioPalavra;
+    private int _pedidoSugestao;
+    private char? _teclaDigitada;
+
     public EditorSql()
     {
         BackColor = Color.White;
@@ -53,11 +58,26 @@ public sealed class EditorSql : Panel
         };
         _regua = new Regua(_texto) { Dock = DockStyle.Left, Width = 48 };
 
+        Controls.Add(_lista);
         Controls.Add(_texto);
         Controls.Add(_regua);
 
         _texto.TextChanged += (_, _) => AoMudarTexto();
-        _texto.VScroll += (_, _) => AgendarColorir();
+        _texto.VScroll += (_, _) =>
+        {
+            FecharSugestoes();
+            AgendarColorir();
+        };
+        _texto.KeyPress += (_, e) => _teclaDigitada = e.KeyChar;
+        _texto.MouseDown += (_, _) => FecharSugestoes();
+        _texto.LostFocus += (_, _) =>
+        {
+            if (!_lista.Focused)
+            {
+                FecharSugestoes();
+            }
+        };
+        _lista.Escolhido += (_, _) => AceitarSugestao();
         _texto.Resize += (_, _) => AgendarColorir();
         _texto.SelectionChanged += (_, _) =>
         {
@@ -81,6 +101,13 @@ public sealed class EditorSql : Panel
     }
 
     public event EventHandler? CursorMudou;
+
+    /// <summary>
+    /// Fornece as sugestões para o texto e a posição do cursor. Devolve null
+    /// quando não há o que sugerir ali.
+    /// </summary>
+    [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Func<string, int, Task<(int Inicio, IReadOnlyList<SugestaoSql> Itens)?>>? BuscarSugestoes { get; set; }
 
     /// <summary>O usuário (ou <see cref="Substituir"/>) mudou o texto.</summary>
     public event EventHandler? TextoEditado;
@@ -178,6 +205,125 @@ public sealed class EditorSql : Panel
         _refazer.Clear();
         _ultimo = (_texto.Text, _texto.SelectionStart);
         TextoEditado?.Invoke(this, EventArgs.Empty);
+
+        // Só digitação abre a lista; colar ou inserir por botão, não.
+        var tecla = _teclaDigitada;
+        _teclaDigitada = null;
+        if (tecla is { } c && (char.IsLetterOrDigit(c) || c is '.' or '_' or '[' || (c == '\b' && _lista.Visible)))
+        {
+            _ = MostrarSugestoesAsync(pedido: false);
+        }
+        else
+        {
+            FecharSugestoes();
+        }
+    }
+
+    // ----------------------------------------------------------------
+    // Sugestões
+    // ----------------------------------------------------------------
+
+    private async Task MostrarSugestoesAsync(bool pedido)
+    {
+        if (BuscarSugestoes is null)
+        {
+            return;
+        }
+
+        // A busca das colunas pode ir ao servidor: se a pessoa continuou
+        // digitando, só vale a resposta do último pedido.
+        var numero = ++_pedidoSugestao;
+        var cursor = _texto.SelectionStart;
+        var resposta = await BuscarSugestoes(_texto.Text, cursor);
+        if (IsDisposed || numero != _pedidoSugestao || cursor != _texto.SelectionStart || !_texto.Focused)
+        {
+            return;
+        }
+
+        var digitado = resposta is { } r ? _texto.Text[r.Inicio..cursor] : string.Empty;
+        var depoisDePonto = resposta is { } p && p.Inicio > 0 && _texto.Text[p.Inicio - 1] == '.';
+        if (resposta is not { Itens.Count: > 0 } sugestoes || (!pedido && digitado.Length < 2 && !depoisDePonto) ||
+            (!pedido && sugestoes.Itens.Count == 1 && sugestoes.Itens[0].Texto.Equals(digitado, StringComparison.OrdinalIgnoreCase)))
+        {
+            FecharSugestoes();
+            return;
+        }
+
+        _inicioPalavra = sugestoes.Inicio;
+        _lista.Preencher(sugestoes.Itens);
+
+        var posicao = _texto.GetPositionFromCharIndex(sugestoes.Inicio);
+        var abaixo = posicao.Y + FonteCodigo.Height + 4;
+        var espacoAbaixo = ClientSize.Height - abaixo;
+        var altura = Math.Min(_lista.AlturaIdeal, Math.Max(80, Math.Max(espacoAbaixo, posicao.Y - 4)));
+        var topo = espacoAbaixo >= altura || espacoAbaixo >= posicao.Y ? abaixo : posicao.Y - altura - 2;
+        var esquerda = Math.Clamp(_texto.Left + posicao.X, 0, Math.Max(0, ClientSize.Width - _lista.Width - 20));
+        _lista.SetBounds(esquerda, Math.Max(0, topo), _lista.Width, altura);
+        _lista.Visible = true;
+        _lista.BringToFront();
+    }
+
+    private void FecharSugestoes()
+    {
+        _pedidoSugestao++;
+        _lista.Visible = false;
+    }
+
+    private void AceitarSugestao()
+    {
+        if (_lista.Selecionada is not { } sugestao || _texto.SelectionStart < _inicioPalavra)
+        {
+            FecharSugestoes();
+            return;
+        }
+
+        FecharSugestoes();
+        _ultimaEdicao = DateTime.MinValue;
+        _texto.Select(_inicioPalavra, _texto.SelectionStart - _inicioPalavra);
+        _texto.SelectedText = sugestao.Texto;
+        _texto.Focus();
+    }
+
+    // Teclas que, com a lista aberta, são da lista e não do texto.
+    private bool TratarTeclaDaLista(Keys tecla)
+    {
+        switch (tecla)
+        {
+            case Keys.Up:
+                _lista.Mover(-1);
+                return true;
+            case Keys.Down:
+                _lista.Mover(1);
+                return true;
+            case Keys.PageUp:
+                _lista.Mover(-8);
+                return true;
+            case Keys.PageDown:
+                _lista.Mover(8);
+                return true;
+            case Keys.Escape:
+                FecharSugestoes();
+                return true;
+            case Keys.Tab:
+                AceitarSugestao();
+                return true;
+            case Keys.Enter:
+                // A palavra já está completa: o Enter é para mudar de linha.
+                if (_lista.Selecionada is { } s && _texto.Text[_inicioPalavra..Math.Max(_inicioPalavra, _texto.SelectionStart)]
+                        .Equals(s.Texto, StringComparison.OrdinalIgnoreCase))
+                {
+                    FecharSugestoes();
+                    return false;
+                }
+
+                AceitarSugestao();
+                return true;
+            case Keys.Left or Keys.Right or Keys.Home or Keys.End:
+                FecharSugestoes();
+                return false;
+            default:
+                return false;
+        }
     }
 
     // Digitação seguida vira um passo só; pausa de 1 segundo começa outro.
@@ -213,6 +359,7 @@ public sealed class EditorSql : Panel
 
     private void DefinirTexto(string texto, int cursor)
     {
+        FecharSugestoes();
         _alterandoPorCodigo = true;
         try
         {
@@ -233,8 +380,18 @@ public sealed class EditorSql : Panel
 
     private bool TratarTecla(Keys tecla)
     {
+        _teclaDigitada = null;
+        if (_lista.Visible && TratarTeclaDaLista(tecla))
+        {
+            return true;
+        }
+
         switch (tecla)
         {
+            case Keys.Control | Keys.Space:
+                _ = MostrarSugestoesAsync(pedido: true);
+                return true;
+
             case Keys.Control | Keys.Z:
                 MoverHistorico(_desfazer, _refazer);
                 return true;

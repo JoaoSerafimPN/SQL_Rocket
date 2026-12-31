@@ -31,6 +31,8 @@ public static class PalavrasTSql
         "TRY_CAST", "TRY_CONVERT", "UPPER", "XACT_STATE", "YEAR"
     };
 
+    public static IEnumerable<string> Todas => Chaves.Concat(Funcoes);
+
     public static bool EhPalavraChave(string palavra) => Chaves.Contains(palavra);
 
     public static bool EhFuncao(string palavra) => Funcoes.Contains(palavra);

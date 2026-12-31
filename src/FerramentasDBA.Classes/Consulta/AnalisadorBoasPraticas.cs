@@ -109,6 +109,10 @@ public static class AnalisadorBoasPraticas
         return escrita;
     }
 
+    /// <summary>O script cria, altera ou exclui objetos do banco.</summary>
+    public static bool MudaEstrutura(string script) =>
+        LerComandos(script).Comandos.Any(c => c.Tipo is "CREATE" or "ALTER" or "DROP" || (c.Tipo == "SELECT" && c.Tem("INTO")));
+
     /// <summary>
     /// Verdadeiro quando o lote é um único SELECT. Só nesse caso o editor pode
     /// parar de ler no limite de linhas e cancelar o resto: com mais comandos,

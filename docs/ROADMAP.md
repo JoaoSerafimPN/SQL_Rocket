@@ -2,9 +2,9 @@
 
 Lista única do que fazer, em ordem. Um item por vez: cada um vira um commit na `main`.
 
-**Como usar com o Claude Code:** abra na pasta do projeto, entre no modo de planejamento
-(`Shift+Tab`) e peça "planeje o item 1.2 do docs/ROADMAP.md". Aprove o plano para ele
-desenvolver. Ao terminar um item: compile, rode os testes, marque com `[x]` e faça o commit.
+**Como usar com o Claude Code:** abra na pasta do projeto e peça "faça o item 1.2 do
+docs/ROADMAP.md". O Opus planeja e espera a sua aprovação; aprovado, ele manda o Sonnet
+desenvolver, confere o resultado, marca com `[x]` e faz o commit.
 
 ## Etapa 0 — Feito em 31/12/2026
 
@@ -12,6 +12,9 @@ desenvolver. Ao terminar um item: compile, rode os testes, marque com `[x]` e fa
 - [x] **0.2 Log de erros depois de instalado:** grava em `%APPDATA%\SQL Rocket\logs`.
 - [x] **0.3 Deadlock:** "Bloqueio Solicitado" mostra o modo que o processo pediu.
 - [x] **0.4 Uma branch só:** `main`.
+
+- [x] **0.5 Autocompletar** (era o 2.1): tabelas, colunas, apelidos e palavras-chave, ao digitar ou com
+  Ctrl+Espaço.
 
 ## Etapa 1 — Fechar a versão 1.1
 
@@ -26,7 +29,7 @@ desenvolver. Ao terminar um item: compile, rode os testes, marque com `[x]` e fa
 
 ## Etapa 2 — Editor de consultas, segunda parte
 
-- [ ] **2.1 Autocompletar** (Ctrl+Espaço) com tabelas, colunas e palavras-chave.
+- [x] **2.1 Autocompletar.** Feito, ver 0.5.
 - [ ] **2.2 Localizar e substituir** (Ctrl+F, Ctrl+H).
 - [ ] **2.3 Histórico das consultas executadas**, com busca. Decidir antes: textos podem conter
   senhas (`CREATE LOGIN`), então não gravar esses comandos.
@@ -93,4 +96,6 @@ Num servidor de **homologação**, com uma tabela de teste:
 9. **Plano estimado** de um `UPDATE`: mostra o plano e **não** altera o dado.
 10. **Incluir plano real** e **Leituras e tempo**: plano na aba própria, leituras em Mensagens.
 11. Fechar a aba e o programa com transação aberta: os dois perguntam antes.
-12. Conectado ao Azure SQL: trocar de banco pela lista.
+12. Autocompletar: `SELECT * FROM ` + duas letras de uma tabela sugere a tabela; `apelido.` lista as
+    colunas; uma tabela recém-criada aparece sem reabrir a aba.
+13. Conectado ao Azure SQL: trocar de banco pela lista.
