@@ -1794,6 +1794,9 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
+            // Lidos uma vez, antes da pergunta: o que foi confirmado é o que se aplica.
+            var (bancoOrigem, conexaoDestino, bancoDestino) = (bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual);
+
             List<ComparacaoIndiceDto> linhas;
             if (apenasSelecionado)
             {
@@ -1820,12 +1823,10 @@ public partial class Menu_Raiz : Form
             }
 
             var direcaoTexto = origemParaDestino ? "Origem → Destino" : "Destino → Origem";
-            var confirmacao = MessageBox.Show(this,
+            if (!ConfirmarAplicacaoComparador(origemParaDestino, conexaoDestino, bancoOrigem, bancoDestino,
                 $"Confirma aplicar {linhas.Count} índice(s) no sentido \"{direcaoTexto}\"?\n\n" +
                 "Um índice diferente é recriado (DROP + CREATE) no lado que recebe a aplicação — em " +
-                "tabelas grandes isso pode levar tempo e bloquear acessos durante a recriação.",
-                "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (confirmacao != DialogResult.Yes)
+                "tabelas grandes isso pode levar tempo e bloquear acessos durante a recriação."))
             {
                 return;
             }
@@ -1835,7 +1836,7 @@ public partial class Menu_Raiz : Form
             Cursor = Cursors.WaitCursor;
             try
             {
-                await _moduloComparador.AplicarIndicesAsync(_conectarSql, bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual, linhas, origemParaDestino);
+                await _moduloComparador.AplicarIndicesAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
                 lblStatus.Text = $"{linhas.Count} índice(s) aplicado(s) ({direcaoTexto}) em {DateTime.Now:HH:mm:ss}. Atualizando comparação...";
             }
             catch (Exception ex)
@@ -1847,7 +1848,7 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
-            await ExecutarComparacaoAsync(bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual);
+            await ExecutarComparacaoAsync(bancoOrigem, conexaoDestino, bancoDestino);
         }
 
         async Task CarregarBancosAsync()
@@ -1886,6 +1887,22 @@ public partial class Menu_Raiz : Form
         DefinirConteudo(cartao);
 
         _ = CarregarBancosAsync();
+    }
+
+    /// <summary>
+    /// Confirmação dos dois comparadores: o cabeçalho é o do lado que recebe a
+    /// aplicação, e é a marca da conexão dele que decide se pede o nome do banco.
+    /// </summary>
+    private bool ConfirmarAplicacaoComparador(bool origemParaDestino, Conectar_SQL conexaoDestino,
+        string bancoOrigem, string bancoDestino, string mensagem)
+    {
+        var (lado, conexao, banco, copiadoDe, fonte, bancoFonte) = origemParaDestino
+            ? ("Destino", conexaoDestino, bancoDestino, "Origem", _conectarSql, bancoOrigem)
+            : ("Origem", _conectarSql, bancoOrigem, "Destino", conexaoDestino, bancoDestino);
+
+        return ConfirmacaoDestrutiva.Confirmar(this, conexao.ConfiguracaoAtual, banco,
+            $"Lado alterado: {lado}. Copiando de: {copiadoDe} — servidor {fonte.ConfiguracaoAtual?.ServerName}, " +
+            $"banco {bancoFonte}.\n\n{mensagem}", "SQL Rocket");
     }
 
     /// <summary>
@@ -2176,6 +2193,9 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
+            // Lidos uma vez, antes da pergunta: o que foi confirmado é o que se aplica.
+            var (bancoOrigem, conexaoDestino, bancoDestino) = (bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual);
+
             List<ComparacaoColunaDto> linhas;
             if (apenasSelecionado)
             {
@@ -2202,7 +2222,7 @@ public partial class Menu_Raiz : Form
             }
 
             var direcaoTexto = origemParaDestino ? "Origem → Destino" : "Destino → Origem";
-            var confirmacao = MessageBox.Show(this,
+            if (!ConfirmarAplicacaoComparador(origemParaDestino, conexaoDestino, bancoOrigem, bancoDestino,
                 $"Confirma aplicar {linhas.Count} coluna(s) no sentido \"{direcaoTexto}\"?\n\n" +
                 "Se a tabela inteira não existir no lado que recebe a aplicação, ela é criada por " +
                 "completo (com todas as colunas de origem). Se já existir, cada coluna recebe um " +
@@ -2210,9 +2230,7 @@ public partial class Menu_Raiz : Form
                 "tabelas grandes/com dados isso pode falhar ou levar tempo. Uma coluna NOT NULL de " +
                 "data/hora adicionada numa tabela que já tem linhas recebe automaticamente a data/hora " +
                 "atual (GETDATE()) como valor de preenchimento; para os demais tipos NOT NULL sem " +
-                "DEFAULT, o ADD falha nesse caso (ver aviso de limitações na tela de Sobre).",
-                "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (confirmacao != DialogResult.Yes)
+                "DEFAULT, o ADD falha nesse caso (ver aviso de limitações na tela de Sobre)."))
             {
                 return;
             }
@@ -2222,7 +2240,7 @@ public partial class Menu_Raiz : Form
             Cursor = Cursors.WaitCursor;
             try
             {
-                await _moduloComparador.AplicarBancosAsync(_conectarSql, bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual, linhas, origemParaDestino);
+                await _moduloComparador.AplicarBancosAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
                 lblStatus.Text = $"{linhas.Count} coluna(s) aplicada(s) ({direcaoTexto}) em {DateTime.Now:HH:mm:ss}. Atualizando comparação...";
             }
             catch (Exception ex)
@@ -2234,7 +2252,7 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
-            await ExecutarComparacaoAsync(bancoOrigemAtual, conexaoDestinoAtual, bancoDestinoAtual);
+            await ExecutarComparacaoAsync(bancoOrigem, conexaoDestino, bancoDestino);
         }
 
         async Task CarregarBancosAsync()
