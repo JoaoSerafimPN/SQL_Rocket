@@ -5961,6 +5961,24 @@ public partial class Menu_Raiz : Form
         return aba;
     }
 
+    private string ServidorDaConexao => _conectarSql.ConfiguracaoAtual?.ServerName ?? string.Empty;
+
+    /// <summary>
+    /// Diz se o que está selecionado ainda é o que foi carregado; quando não é,
+    /// mostra o motivo. Chamar antes de gravar e de novo depois da confirmação.
+    /// </summary>
+    private bool AlvoConfere(AlvoDaTela? carregado, AlvoDaTela selecionado)
+    {
+        var motivo = AlvoDaTela.MotivoParaRecusar(carregado, selecionado);
+        if (motivo is null)
+        {
+            return true;
+        }
+
+        MessageBox.Show(this, motivo, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return false;
+    }
+
     /// <summary>
     /// Aba "Permissões de Servidor" de <see cref="MostrarPaginaUsuarios"/>
     /// — papéis fixos de servidor (<see cref="CriarGradePapeis"/>) e, na
@@ -6031,6 +6049,42 @@ public partial class Menu_Raiz : Form
             }
         }
 
+        // O que está nas grades veio deste alvo; é contra ele que se compara antes de gravar.
+        AlvoDaTela? carregado = null;
+        var eraSysadmin = false;
+        var tinhaControlServer = false;
+        string? loginSelecionado = null;
+        var pedidoAtual = 0;
+        var atualizandoLista = false;
+
+        AlvoDaTela Selecionado() => new(ServidorDaConexao, null, (cmbLogin.SelectedItem as LoginDto)?.Nome);
+
+        void AtualizarBotoes() => btnAplicar.Enabled = carregado is not null;
+
+        void DescartarPermissoes()
+        {
+            pedidoAtual++; // um carregamento em andamento deixa de valer
+            carregado = null;
+            gridPapeis.DataSource = null;
+            gridPermissoes.DataSource = null;
+            lblStatus.Text = "Clique em Carregar.";
+            AtualizarBotoes();
+        }
+
+        void ConferirSelecao()
+        {
+            var nome = (cmbLogin.SelectedItem as LoginDto)?.Nome;
+            if (atualizandoLista || nome == loginSelecionado)
+            {
+                return;
+            }
+
+            loginSelecionado = nome;
+            DescartarPermissoes();
+        }
+
+        cmbLogin.SelectedIndexChanged += (_, _) => ConferirSelecao();
+
         async Task CarregarPermissoesAsync()
         {
             if (cmbLogin.SelectedItem is not LoginDto login)
@@ -6039,13 +6093,27 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
+            DescartarPermissoes();
+            var pedido = pedidoAtual;
+            var alvo = Selecionado();
+
             btnCarregar.Enabled = false;
             Cursor = Cursors.WaitCursor;
             try
             {
-                gridPapeis.DataSource = await _moduloAdmin.ObterPapeisServidorAsync(login.Nome);
-                gridPermissoes.DataSource = await _moduloAdmin.ObterPermissoesServidorGranularesAsync(login.Nome);
-                btnAplicar.Enabled = true;
+                var papeis = await _moduloAdmin.ObterPapeisServidorAsync(login.Nome);
+                var permissoes = await _moduloAdmin.ObterPermissoesServidorGranularesAsync(login.Nome);
+                if (pedido != pedidoAtual)
+                {
+                    return;
+                }
+
+                gridPapeis.DataSource = papeis;
+                gridPermissoes.DataSource = permissoes;
+                // Guardado agora: as grades alteram estes mesmos objetos.
+                eraSysadmin = papeis.Any(p => p.Nome == "sysadmin" && p.Membro);
+                tinhaControlServer = permissoes.Any(p => p.Nome == "CONTROL SERVER" && p.Estado == true);
+                carregado = alvo;
                 lblStatus.Text = $"Permissões de \"{login.Nome}\" carregadas em {DateTime.Now:HH:mm:ss}.";
             }
             catch (Exception ex)
@@ -6056,6 +6124,7 @@ public partial class Menu_Raiz : Form
             {
                 Cursor = Cursors.Default;
                 btnCarregar.Enabled = true;
+                AtualizarBotoes();
             }
         }
 
@@ -6063,17 +6132,29 @@ public partial class Menu_Raiz : Form
 
         btnAtualizarLogins.Click += async (_, _) =>
         {
-            var loginAnterior = cmbLogin.SelectedItem as LoginDto;
             btnAtualizarLogins.Enabled = false;
             try
             {
                 var logins = await _moduloAdmin.ObterLoginsAsync();
-                cmbLogin.Items.Clear();
-                cmbLogin.Items.AddRange(logins.Cast<object>().ToArray());
-                var correspondente = loginAnterior != null ? logins.FirstOrDefault(l => l.Nome == loginAnterior.Nome) : null;
-                if (correspondente != null)
+                // Lido depois da espera: a escolha pode ter mudado enquanto a lista era buscada.
+                var loginAnterior = (cmbLogin.SelectedItem as LoginDto)?.Nome;
+                atualizandoLista = true;
+                try
                 {
-                    cmbLogin.SelectedItem = correspondente;
+                    cmbLogin.Items.Clear();
+                    cmbLogin.Items.AddRange(logins.Cast<object>().ToArray());
+                    cmbLogin.SelectedItem = logins.FirstOrDefault(l => l.Nome == loginAnterior);
+                }
+                finally
+                {
+                    atualizandoLista = false;
+                }
+
+                // Items.Clear nem sempre dispara o evento do combo.
+                ConferirSelecao();
+                if (loginAnterior != null && cmbLogin.SelectedItem is null)
+                {
+                    lblStatus.Text = $"O login \"{loginAnterior}\" não existe mais. Escolha outro em Login.";
                 }
             }
             catch (Exception ex)
@@ -6088,7 +6169,7 @@ public partial class Menu_Raiz : Form
 
         btnAplicar.Click += async (_, _) =>
         {
-            if (cmbLogin.SelectedItem is not LoginDto login
+            if (carregado is not { } alvo
                 || gridPapeis.DataSource is not List<PapelDto> papeis
                 || gridPermissoes.DataSource is not List<PermissaoDto> permissoes)
             {
@@ -6098,22 +6179,33 @@ public partial class Menu_Raiz : Form
             gridPapeis.EndEdit();
             gridPermissoes.EndEdit();
 
-            var confirmacao = MessageBox.Show(this,
-                $"Confirma a aplicação das alterações de permissão para o login \"{login.Nome}\"?",
-                "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-            if (confirmacao != DialogResult.Yes)
+            if (!AlvoConfere(carregado, Selecionado()))
             {
                 return;
             }
 
-            btnAplicar.Enabled = false;
+            var login = alvo.Principal!;
+            if (!ConfirmacaoDestrutiva.Perguntar(this, _conectarSql.ConfiguracaoAtual, alvo.Banco,
+                $"Confirma a aplicação das alterações de permissão para o login \"{login}\"?", "SQL Rocket",
+                Modulo_Admin.AvisoSysadmin(login, papeis, permissoes, eraSysadmin, tinhaControlServer)))
+            {
+                return;
+            }
+
+            // A lista pode ter sido atualizada com a confirmação aberta.
+            if (!AlvoConfere(carregado, Selecionado()))
+            {
+                return;
+            }
+
+            cartao.Enabled = false;
             Cursor = Cursors.WaitCursor;
             try
             {
-                await _moduloAdmin.AtualizarPapeisServidorAsync(login.Nome, papeis);
-                await _moduloAdmin.AtualizarPermissoesServidorGranularesAsync(login.Nome, permissoes);
-                lblStatus.Text = $"Permissões de \"{login.Nome}\" atualizadas com sucesso em {DateTime.Now:HH:mm:ss}.";
+                await _moduloAdmin.AtualizarPapeisServidorAsync(login, papeis);
+                await _moduloAdmin.AtualizarPermissoesServidorGranularesAsync(login, permissoes);
                 await CarregarPermissoesAsync();
+                lblStatus.Text = $"Permissões de \"{login}\" atualizadas com sucesso em {DateTime.Now:HH:mm:ss}.";
             }
             catch (Exception ex)
             {
@@ -6122,7 +6214,8 @@ public partial class Menu_Raiz : Form
             finally
             {
                 Cursor = Cursors.Default;
-                btnAplicar.Enabled = true;
+                cartao.Enabled = true;
+                AtualizarBotoes();
             }
         };
 
