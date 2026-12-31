@@ -1,6 +1,6 @@
 # Item 1.2 — Conexão marcada como Produção, Homologação ou Desenvolvimento
 
-Situação: **tarefas 1 a 9 e correções R1 a R4 e R6 a R8 implementadas; faltam a R10 e a tarefa 10** (seção 8).
+Situação: **tarefas 1 a 9 e correções R1 a R4 e R6 a R8 implementadas; falta a tarefa 10** (seção 8).
 Ponto de partida conferido: build em Release sem erros e 261 testes passando.
 
 ## 1. Objetivo e critério de pronto
@@ -468,7 +468,7 @@ executado contra um SQL Server.
   desligar, um `DELETE` seguinte roda sem confirmação e sem "Somente leitura". Como a correção é de uma linha, é obrigatória
   por precaução.
 
-- [ ] **R10. `[sonnet]` "Plano estimado" recusa também `SHOWPLAN_ALL` e `SHOWPLAN_TEXT`**
+- [x] **R10. `[sonnet]` "Plano estimado" recusa também `SHOWPLAN_ALL` e `SHOWPLAN_TEXT`**
   - Em `MexeNoShowplan`, trocar `t.Eh("SHOWPLAN_XML")` por `t.EhUmaDe("SHOWPLAN_XML", "SHOWPLAN_ALL", "SHOWPLAN_TEXT")` e ajustar
     o comentário do método. Mensagem: "Tire o SET SHOWPLAN do script: o Plano estimado já faz isso. Nada foi executado.".
   - Arquivos: `src/FerramentasDBA.Classes/Consulta/SessaoConsulta.cs`, `tests/FerramentasDBA.Classes.Tests/ConsultaUseTests.cs`.

@@ -172,11 +172,11 @@ public sealed class SessaoConsulta : IAsyncDisposable
     public async ValueTask DisposeAsync() => await FecharAsync().ConfigureAwait(false);
 
     /// <summary>
-    /// O script tem SET SHOWPLAN_XML (fora de texto e de comentário)? Um OFF no
+    /// O script tem SET SHOWPLAN_XML, _ALL ou _TEXT (fora de texto e de comentário)? Um OFF no
     /// próprio script faria o "Plano estimado" executar os lotes seguintes.
     /// </summary>
     public static bool MexeNoShowplan(string script) =>
-        LeitorTSql.LerTokens(script).Any(t => t.Eh("SHOWPLAN_XML"));
+        LeitorTSql.LerTokens(script).Any(t => t.EhUmaDe("SHOWPLAN_XML", "SHOWPLAN_ALL", "SHOWPLAN_TEXT"));
 
     // ----------------------------------------------------------------
     // Execução
@@ -194,7 +194,7 @@ public sealed class SessaoConsulta : IAsyncDisposable
         if (somentePlano && MexeNoShowplan(script))
         {
             throw new InvalidOperationException(
-                "Tire o SET SHOWPLAN_XML do script: o Plano estimado já faz isso. Nada foi executado.");
+                "Tire o SET SHOWPLAN do script: o Plano estimado já faz isso. Nada foi executado.");
         }
 
         // Antes de abrir a conexão: um "GO" inválido não deve chegar ao servidor.

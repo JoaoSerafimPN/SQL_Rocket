@@ -103,6 +103,8 @@ public class ConsultaUseTests
     [InlineData("SET SHOWPLAN_XML OFF\nGO\nDELETE FROM dbo.T")]
     [InlineData("set showplan_xml on")]
     [InlineData("SELECT 1\nGO\nSET /* x */ SHOWPLAN_XML OFF")]
+    [InlineData("SET SHOWPLAN_ALL OFF\nGO\nDELETE FROM dbo.T")]
+    [InlineData("set showplan_text off")]
     public void PlanoEstimado_ScriptComShowplanXml_Recusa(string script)
     {
         Assert.True(SessaoConsulta.MexeNoShowplan(script));
