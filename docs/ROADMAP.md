@@ -25,6 +25,18 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   `ConexaoSalvaDto` e na tela de login. Em Produção: faixa vermelha no topo e, nas operações
   destrutivas (restore, shrink, exclusão em lote, collation, comando crítico no editor),
   digitar o nome do banco para confirmar.
+- [ ] **1.6 Gravar só no que foi carregado.** *Fazer antes do 1.3 (versão 1.1.0).* Hoje dá para carregar os
+  dados de um banco, usuário ou login, trocar a seleção e gravar em outro. Ordem: permissões, Limpeza de
+  Arquivos, Índices e o resto.
+  - Permissões, Limpeza e Índices (inclusive "Criar índice sugerido"): guardar servidor, banco e usuário ou
+    login no carregamento. Se a seleção mudar, limpar a tela e desabilitar os botões até carregar de novo.
+    Conferir outra vez logo antes de gravar e usar sempre os valores guardados, nunca o combo.
+  - Toda confirmação que altera dados, estrutura ou permissão mostra o servidor e o banco. No Comparador,
+    também o lado alterado. Nas permissões de servidor, o login, com destaque quando for dar `sysadmin`.
+  - Em Produção, digitar o nome do banco também para excluir índice, excluir 1 registro e aplicar no
+    Comparador quando o lado alterado for a conexão principal (o servidor de destino fica no 1.4).
+  - Na Limpeza, com o campo do banco vazio, recusar a exclusão em vez de usar o banco do login.
+  - Teste automático da regra que compara o carregado com o selecionado, e passos no teste manual.
 - [ ] **1.3 Versão 1.1.0:** atualizar os dois `.csproj`, `installer/Product.wxs`, a tela Sobre e
   o manual; gerar o instalador e publicar em Releases no GitHub.
   - *Conferir antes de gerar o instalador (testes do editor que ainda não foram feitos):* tabela
