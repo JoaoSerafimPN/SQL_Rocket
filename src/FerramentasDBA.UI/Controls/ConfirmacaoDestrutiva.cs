@@ -12,6 +12,36 @@ internal static class ConfirmacaoDestrutiva
     private const int Largura = 460;
 
     /// <summary>
+    /// Sim/Não com o servidor e o banco no alto e "Não" como padrão, em qualquer
+    /// ambiente. <paramref name="banco"/> nulo quer dizer ação no nível do servidor.
+    /// Com <paramref name="destaque"/>, a janela tem barra vermelha e esse texto no
+    /// título; Esc e X valem "Não".
+    /// </summary>
+    public static bool Perguntar(IWin32Window? dono, ConnectionSettings? conexao, string? banco, string mensagem,
+        string titulo, string? destaque = null)
+    {
+        var texto = $"{ConfirmacaoBanco.Cabecalho(conexao?.ServerName, banco)}\n\n{mensagem}";
+        if (destaque is null)
+        {
+            return MessageBox.Show(dono, texto, titulo, MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        }
+
+        var pagina = new TaskDialogPage
+        {
+            Caption = titulo,
+            Heading = destaque,
+            Text = texto,
+            Icon = TaskDialogIcon.ShieldErrorRedBar,
+            Buttons = { TaskDialogButton.Yes, TaskDialogButton.No },
+            DefaultButton = TaskDialogButton.No,
+            AllowCancel = true
+        };
+        var escolhido = dono is null ? TaskDialog.ShowDialog(pagina) : TaskDialog.ShowDialog(dono, pagina);
+        return escolhido == TaskDialogButton.Yes;
+    }
+
+    /// <summary>
     /// Devolve true só quando o usuário confirmar. <paramref name="banco"/> tem de
     /// ser o mesmo que será usado na execução.
     /// </summary>
@@ -19,8 +49,7 @@ internal static class ConfirmacaoDestrutiva
     {
         if (conexao?.EhProducao != true)
         {
-            return MessageBox.Show(dono, mensagem, titulo, MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
-                MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            return Perguntar(dono, conexao, banco, mensagem, titulo);
         }
 
         if (string.IsNullOrWhiteSpace(banco))

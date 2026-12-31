@@ -264,6 +264,7 @@ internal sealed class AbaConsulta : UserControl
         if (TemTransacaoAberta)
         {
             var resposta = MessageBox.Show(FindForm(),
+                $"{ConfirmacaoBanco.Cabecalho(_sessao.Servidor, _sessao.Banco)}\n\n" +
                 "Esta aba tem uma transação aberta.\n\nSim = confirmar as alterações (COMMIT)\nNão = desfazer (ROLLBACK)",
                 "SQL Rocket — transação aberta", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button3);
             if (resposta == DialogResult.Cancel || !await EncerrarTransacaoAsync(confirmar: resposta == DialogResult.Yes))
@@ -613,7 +614,6 @@ internal sealed class AbaConsulta : UserControl
             // Banco escrito no comando vem sozinho na lista; mais de um é por causa de USE.
             var temUse = banco == _sessao.Banco && doBanco.Any(a => a.Bancos.Count > 1);
             var mensagem =
-                (configuracao?.EhProducao == true ? string.Empty : $"Servidor: {_sessao.Servidor}\nBanco: {_sessao.Banco}\n\n") +
                 string.Join("\n", doBanco.Take(8).Select(a => $"Linha {a.Linha + _linhaBase - 1}: {a.Problema}")) +
                 (doBanco.Count > 8 ? $"\n... e mais {doBanco.Count - 8}." : string.Empty) +
                 (temUse ? "\n\nSe o USE não trocar o banco, o comando roda neste." : string.Empty) +
