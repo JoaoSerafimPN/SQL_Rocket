@@ -25,7 +25,7 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   `ConexaoSalvaDto` e na tela de login. Em Produção: faixa vermelha no topo e, nas operações
   destrutivas (restore, shrink, exclusão em lote, collation, comando crítico no editor),
   digitar o nome do banco para confirmar.
-- [ ] **1.6 Gravar só no que foi carregado.** *Fazer antes do 1.3 (versão 1.1.0).* Hoje dá para carregar os
+- [x] **1.6 Gravar só no que foi carregado.** *Fazer antes do 1.3 (versão 1.1.0).* Hoje dá para carregar os
   dados de um banco, usuário ou login, trocar a seleção e gravar em outro. Ordem: permissões, Limpeza de
   Arquivos, Índices e o resto.
   - Permissões, Limpeza e Índices (inclusive "Criar índice sugerido"): guardar servidor, banco e usuário ou
@@ -37,11 +37,12 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
     Comparador quando o lado alterado for a conexão principal (o servidor de destino fica no 1.4).
   - Na Limpeza, com o campo do banco vazio, recusar a exclusão em vez de usar o banco do login.
   - Teste automático da regra que compara o carregado com o selecionado, e passos no teste manual.
+  - *Código pronto; os testes em servidor ainda não foram feitos (passos 17 a 20 do roteiro no fim deste arquivo).*
 - [ ] **1.3 Versão 1.1.0:** atualizar os dois `.csproj`, `installer/Product.wxs`, a tela Sobre e
   o manual; gerar o instalador e publicar em Releases no GitHub.
   - *Conferir antes de gerar o instalador (testes do editor que ainda não foram feitos):* tabela
     `#temporária` entre execuções; limite de 1.000 linhas; "Somente leitura"; plano estimado e plano
-    real; fechar com transação aberta; Azure SQL; lista de bancos (passos 14 a 16).
+    real; fechar com transação aberta; Azure SQL; lista de bancos (passos 14 a 16); gravação no alvo carregado (passos 17 a 20).
 - [ ] **1.4 Comparador: ambiente do servidor de destino.** Marcar também o ambiente do servidor de
   destino no Comparador e pedir o nome do banco antes de aplicar em Produção.
 - [ ] **1.5 Listas de bancos das outras telas.** Recarregar a lista ao abrir o combo e não escolher outro
@@ -100,9 +101,10 @@ Uma tela por commit. O modelo é `Telas/Consulta`: um UserControl por tela, com 
 
 ---
 
-## Roteiro de teste do editor (item 1.1)
+## Roteiro de testes manuais
 
-Num servidor de **homologação**, com uma tabela de teste:
+Num servidor de **homologação**: os passos 1 a 16 usam uma tabela de teste (editor, item 1.1); os passos 17 a 20
+usam dois bancos de teste, `AlvoA` e `AlvoB`, com `dbo.TabelaAlvo` em cada um (gravação no alvo carregado, item 1.6).
 
 1. `SELECT 1; PRINT 'oi'; SELECT * FROM NaoExiste;` numa linha cada: aparecem a grade, a mensagem
    e o erro com o número de linha certo. Embaixo do erro, "Como arrumar"; com o nome de uma tabela ou
@@ -128,3 +130,11 @@ Num servidor de **homologação**, com uma tabela de teste:
     mesmo banco: as duas avisam.
 16. Em Usuários e permissões, escolher um banco de teste, apagá-lo e atualizar: a tela avisa, fica sem banco e
     não cria usuário nem aplica permissões até escolher outro.
+17. Em Permissões, Limpeza e Índices, carregar um banco (ou login) e trocar a seleção: a tela esvazia e os botões
+    desligam até carregar de novo.
+18. Em todas as confirmações que alteram algo, conferir o servidor e o banco. Dar `sysadmin` mostra um aviso
+    vermelho; o Comparador diz o lado alterado.
+19. Em Produção, excluir índice, excluir 1 registro e aplicar no Comparador pedem o nome do banco. Na Limpeza, sem
+    banco escolhido, nada é excluído.
+20. Mudar a collation de uma coluna com índice comum: o índice volta igual. Numa coluna de chave primária usada por
+    outra tabela: é recusada, e os índices continuam lá.

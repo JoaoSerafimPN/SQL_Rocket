@@ -243,13 +243,45 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   pelo usuário, mas o escape é a camada de defesa mesmo assim.
 - **Nenhum uso de `xp_cmdshell`** em nenhum módulo — informações de host (domínio, versão
   do Windows) vêm de WMI, não de shell no servidor.
-- **Confirmação de operações destrutivas**: use `ConfirmacaoDestrutiva.Confirmar`
-  (`FerramentasDBA.UI/Controls`) em toda operação destrutiva nova. Fora de Produção, é o
-  Sim/Não de sempre, com "Não" selecionado. Em Produção, o usuário digita o nome do banco, que
-  tem de ser o mesmo da execução. Cobertas em Produção: restore, shrink do log e do banco,
-  exclusão em lote por data e por ID, as três ações de collation e comando crítico no editor
-  de consultas. Continuam só com o Sim/Não: exclusão de índice, criação de login e alteração de
-  papel/permissão.
+- **Confirmação de operações destrutivas**: use `ConfirmacaoDestrutiva.Confirmar` (`FerramentasDBA.UI/Controls`)
+  em toda operação destrutiva nova que pede o nome do banco em Produção, e `ConfirmacaoDestrutiva.Perguntar`
+  nas que não pedem. As duas mostram o cabeçalho "Servidor: X" e "Banco: Y" (`ConfirmacaoBanco.Cabecalho`; sem a
+  linha do banco quando não há banco), em todos os ambientes, e "Não" é o botão padrão. Fora de Produção, é o
+  Sim/Não de sempre. Em Produção, o usuário digita o nome do banco, que tem de ser o mesmo da execução; Esc e X
+  não executam. `Perguntar` aceita um destaque: janela nativa (`TaskDialog`) com barra vermelha, usada ao dar
+  `sysadmin` ou `CONTROL SERVER` (texto de `Modulo_Admin.AvisoSysadmin`), inclusive quando a caixa já estava
+  marcada e continua marcada.
+  - Pedem o nome do banco em Produção (`Confirmar`): restore; shrink do log e do banco; exclusão em lote por data e
+    por ID; exclusão de 1 registro por data e por ID; exclusão de índice; as três ações de collation; aplicar no
+    Comparador quando o lado alterado é a conexão principal; comando crítico no editor de consultas.
+  - Só o Sim/Não (`Perguntar`): criar login e criar usuário no banco; permissões de servidor e de banco; criar
+    índice sugerido; backup Full e sobrescrever arquivo; remover sessões antigas do Profiler; fechar aba com
+    transação aberta (Sim/Não/Cancelar, com servidor e banco).
+  - No Comparador, se o lado alterado não for a conexão principal, a pergunta é Sim/Não até o item 1.4 pôr a marca
+    do servidor de destino.
+  - No arquivo de backup que já existe, "Sim" (anexar) continua como padrão de propósito: "Não" sobrescreve e apaga
+    os backups anteriores.
+- **Limites que continuam (item 1.6)**, ainda sem correção:
+  - Um `sysadmin` dado por outro caminho (grupo do Windows, por exemplo) não é avisado.
+  - Se o "outro servidor" digitado no Comparador for o próprio servidor de Produção, ele ainda não tem marca, e a
+    pergunta é Sim/Não (item 1.4).
+  - Collation: outros vínculos da coluna (`CHECK`, coluna calculada, view com `SCHEMABINDING`, estatística criada à
+    mão) não são conferidos antes. O SQL Server recusa e a transação desfaz tudo, mas só depois de excluir os índices.
+  - Collation: a definição dos índices é lida segundos antes da transação. Se outra pessoa mudar uma opção do mesmo
+    índice nesse intervalo, ele volta com a opção antiga. Índice criado ou excluído nesse intervalo faz a operação
+    falhar e desfazer.
+  - Collation: coluna que só aparece no filtro (`WHERE`) de um índice não entra na lista de índices a refazer. O SQL
+    Server recusa, e nada muda.
+  - Esquema com ponto no nome (`[a.b].[Tabela]`) não é reconhecido nas listas de índices. Tabela com ponto no nome
+    passa a funcionar.
+  - A comparação é entre nomes. Se o banco for apagado e outro for criado com o mesmo nome, o programa não percebe.
+  - O servidor é o da conexão feita no login e não muda com o programa aberto. A troca de servidor exige entrar de novo.
+  - Aplicar permissões não usa transação: se falhar no meio, o que já foi aplicado fica. É preciso carregar de novo
+    para ver.
+  - Queda da conexão durante o `COMMIT` (collation e Comparador): o programa não sabe se gravou. Ele avisa, e a pessoa
+    confere.
+  - Editor, fora de Produção: a pergunta mostra o banco da aba, mesmo que o comando cite outro banco pelo nome. Em
+    Produção, pergunta pelo banco realmente atingido.
 - **Aviso de instância remota no Backup/Restore**: ao detectar que a instância conectada
   está em outra máquina, os 4 seletores de arquivo (Backup Full, Restore × 3 campos) não
   abrem mais o diálogo nativo do Windows (que mostraria discos da máquina cliente, não do
@@ -408,9 +440,24 @@ correções R7, R8 e R10):
 - `AzureActiveDirectory` em `TipoAutenticacao` está definido mas não exposto na UI (a tela
   de login usa autenticação SQL fixa) e o `TODO` no código nota que os modos AAD
   Interactive/Default/Service Principal ainda não foram implementados de verdade.
-- `AlterarCollationColunasAsync` executa cada `ALTER COLUMN` em transação própria (não uma
-  transação única cobrindo o lote inteiro) — uma falha no meio do lote deixa as alterações
-  anteriores já aplicadas.
+- `AlterarCollationColunasAsync` faz uma transação por coluna: a exclusão dos índices, o `ALTER COLUMN` e a
+  recriação vão num lote só (`ExecutarLoteEmTransacaoAsync`). Se a coluna falhar ou for cancelada, a transação
+  desfaz tudo dela, com os índices. Uma falha numa coluna não desfaz as anteriores, que continuam alteradas.
+  - Antes de qualquer alteração, a coluna é recusada se algum índice dela não puder ser refeito igual
+    (`Modulo_Indices.PrepararRecriacaoAsync`, `ScriptIndice.MotivosParaRecusar`). Vale também para "Excluir índice":
+    - índice particionado;
+    - índice desabilitado, ou clustered em tabela com outro índice desabilitado;
+    - índice hipotético, criado pelo ajuste automático do Azure, com `XML_COMPRESSION`, `SUPPRESS_MESSAGES` ou
+      amostra fixa de estatística;
+    - descrição (propriedade estendida) no índice ou na restrição;
+    - clustered de view indexada, clustered de tabela com FILESTREAM e tabela em memória;
+    - chave primária, restrição única ou índice único usado por chave estrangeira.
+    - Columnstore, XML, espacial, HASH e outros tipos já eram recusados.
+  - O script de recriação repete colunas, ordem `DESC`, `INCLUDE`, `WHERE`, único, clustered, chave primária e
+    restrição única, e também `FILLFACTOR`, `PAD_INDEX`, `IGNORE_DUP_KEY`, locks, `STATISTICS_NORECOMPUTE`,
+    `OPTIMIZE_FOR_SEQUENTIAL_KEY`, compressão e filegroup. `ONLINE`, `SORT_IN_TEMPDB` e `MAXDOP` não ficam no
+    índice. Ressalva: uma restrição com nome gerado pelo SQL Server volta com o mesmo nome, mas marcada como nome
+    dado por uma pessoa.
 - Nenhuma mudança recente foi validada por compilação real (sem `dotnet`/Visual Studio no
   ambiente onde o código tem sido editado) — só revisão manual e checagem de
   balanceamento de chaves/parênteses. **Sempre compilar e testar manualmente no Visual
