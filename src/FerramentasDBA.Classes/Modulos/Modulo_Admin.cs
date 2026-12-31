@@ -2,7 +2,6 @@ using System.Data;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using FerramentasDBA.Classes.Infraestrutura;
 using FerramentasDBA.Classes.Models;
 using Microsoft.Data.SqlClient;
@@ -944,7 +943,7 @@ public class Modulo_Admin
         string nomeBanco, string novaCollation, string? nomeTabela = null, string? nomeColuna = null, CancellationToken ct = default,
         string? nomeEsquema = null)
     {
-        if (!RegexNomeCollationValido.IsMatch(novaCollation))
+        if (!IdentificadorSql.NomeCollationValido(novaCollation))
         {
             throw new ArgumentException($"Nome de collation inválido: \"{novaCollation}\".", nameof(novaCollation));
         }
@@ -1243,7 +1242,7 @@ public class Modulo_Admin
     /// </remarks>
     public async Task AlterarCollationTabelaAsync(string nomeBanco, string nomeTabela, string novaCollation, CancellationToken ct = default)
     {
-        if (!RegexNomeCollationValido.IsMatch(novaCollation))
+        if (!IdentificadorSql.NomeCollationValido(novaCollation))
         {
             throw new ArgumentException($"Nome de collation inválido: \"{novaCollation}\".", nameof(novaCollation));
         }
@@ -1312,7 +1311,7 @@ public class Modulo_Admin
     /// </remarks>
     public async Task AlterarCollationBancoAsync(string nomeBanco, string novaCollation, IProgress<string>? mensagens = null, CancellationToken ct = default)
     {
-        if (!RegexNomeCollationValido.IsMatch(novaCollation))
+        if (!IdentificadorSql.NomeCollationValido(novaCollation))
         {
             throw new ArgumentException($"Nome de collation inválido: \"{novaCollation}\".", nameof(novaCollation));
         }
@@ -1409,16 +1408,6 @@ public class Modulo_Admin
             }
         }
     }
-
-    /// <summary>
-    /// Só aceita letras, dígitos e underscore — todo nome de collation do
-    /// SQL Server segue esse padrão (ex.: SQL_Latin1_General_CP1_CI_AI,
-    /// Latin1_General_100_CI_AI_SC). Usado para validar
-    /// <see cref="GerarScriptsAlteracaoCollationColunasAsync"/> e
-    /// <see cref="AlterarCollationBancoAsync"/> antes de concatenar o valor
-    /// dentro do T-SQL gerado.
-    /// </summary>
-    private static readonly Regex RegexNomeCollationValido = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
 
     /// <summary>
     /// Troca a conexão já aberta para o banco informado (equivalente a um

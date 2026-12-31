@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace FerramentasDBA.Classes.Infraestrutura;
 
 /// <summary>
@@ -23,6 +25,14 @@ public static class IdentificadorSql
     /// <c>N'...'</c>.
     /// </summary>
     public static string EscaparAspaSimples(string valor) => valor.Replace("'", "''");
+
+    private static readonly Regex RegexNomeCollationValido = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Nome de collation entra concatenado no comando (não aceita parâmetro nem
+    /// colchetes): só letras, números e sublinhado.
+    /// </summary>
+    public static bool NomeCollationValido(string nome) => RegexNomeCollationValido.IsMatch(nome);
 
     /// <summary>
     /// Devolve o nome de um objeto já delimitado e pronto para concatenar num
