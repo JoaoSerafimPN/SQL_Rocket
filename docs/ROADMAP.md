@@ -19,7 +19,7 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
 
 - [ ] **1.1 Testar o editor num SQL Server de homologação.** Roteiro no fim deste arquivo.
   Fazer antes de qualquer outra coisa: a execução ainda não rodou contra um servidor real.
-- [ ] **1.2 Conexão marcada como Produção, Homologação ou Desenvolvimento.** Campo em
+- [x] **1.2 Conexão marcada como Produção, Homologação ou Desenvolvimento.** Campo em
   `ConexaoSalvaDto` e na tela de login. Em Produção: faixa vermelha no topo e, nas operações
   destrutivas (restore, shrink, exclusão em lote, collation, comando crítico no editor),
   digitar o nome do banco para confirmar.

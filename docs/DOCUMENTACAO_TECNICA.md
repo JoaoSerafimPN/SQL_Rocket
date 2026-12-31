@@ -164,6 +164,12 @@ Qualquer exceção é mostrada via `MessageBox` com a mensagem já traduzida por
 configurado (a tela principal nunca recebe usuário/senha crus) e fecha `Login_SQL` quando
 `Menu_Raiz` fechar.
 
+**Ambiente obrigatório (item 1.2):** o campo "AMBIENTE" (`cmbClassificacao`, enum
+`ClassificacaoConexao`) começa em "(escolha)". Sem escolher, o botão Conectar avisa e não
+conecta. Trocar o servidor volta o campo para "(escolha)", porque a escolha vale para um
+servidor só. A escolha é gravada em `ConexaoSalvaDto.Classificacao` e vai para
+`ConnectionSettings.Classificacao`.
+
 ### 7.2 Janela principal (`Menu_Raiz.cs`, ~9.700 linhas)
 
 Não usa MDI apesar de comentários/README antigos mencionarem isso — o padrão real é um
@@ -176,6 +182,10 @@ cada navegação por `DefinirConteudo(Control)`. Cada página é construída por
 Profiler) e dispara (fire-and-forget) qualquer limpeza assíncrona pendente no servidor
 (ex.: encerrar uma sessão de Extended Events órfã do Profiler) — importante lembrar disso
 ao criar uma página nova que abra um Timer ou uma sessão de longa duração no servidor.
+
+**Faixa de Produção (item 1.2):** conectado em Produção, `MostrarFaixaProducao` põe uma faixa
+vermelha no topo, com o nome do servidor. Ela é o último controle adicionado ao formulário,
+para ocupar a largura toda acima do menu lateral. Nos outros ambientes não aparece.
 
 **Árvore do menu lateral** (grupo → chave de navegação):
 
@@ -233,10 +243,13 @@ ao criar uma página nova que abra um Timer ou uma sessão de longa duração no
   pelo usuário, mas o escape é a camada de defesa mesmo assim.
 - **Nenhum uso de `xp_cmdshell`** em nenhum módulo — informações de host (domínio, versão
   do Windows) vêm de WMI, não de shell no servidor.
-- **Confirmação de operações destrutivas**: todo Backup/Restore, exclusão de índice/linha,
-  alteração de collation, shrink de log/banco, criação de login e alteração de
-  papel/permissão passa por um `MessageBox` Sim/Não antes de executar — várias com o botão
-  padrão em "Não" para reduzir cliques acidentais.
+- **Confirmação de operações destrutivas**: use `ConfirmacaoDestrutiva.Confirmar`
+  (`FerramentasDBA.UI/Controls`) em toda operação destrutiva nova. Fora de Produção, é o
+  Sim/Não de sempre, com "Não" selecionado. Em Produção, o usuário digita o nome do banco, que
+  tem de ser o mesmo da execução. Cobertas em Produção: restore, shrink do log e do banco,
+  exclusão em lote por data e por ID, as três ações de collation e comando crítico no editor
+  de consultas. Continuam só com o Sim/Não: exclusão de índice, criação de login e alteração de
+  papel/permissão.
 - **Aviso de instância remota no Backup/Restore**: ao detectar que a instância conectada
   está em outra máquina, os 4 seletores de arquivo (Backup Full, Restore × 3 campos) não
   abrem mais o diálogo nativo do Windows (que mostraria discos da máquina cliente, não do
@@ -289,6 +302,10 @@ Mudanças dessa rodada que valem conhecer antes de mexer no código:
 - **Autenticação do Windows** passou a ser exposta na tela (o modelo já suportava). Com ela
   escolhida, usuário e senha são desabilitados e `ConnectionSettings.UsuarioLogin`/`Senha`
   vão nulos — a identidade vem da sessão do Windows (`IntegratedSecurity`).
+- **`Classificacao`** (`ConexaoSalvaDto`, enum `ClassificacaoConexao`) guarda o ambiente escolhido
+  na tela de login: `NaoInformada` = 0, `Desenvolvimento` = 1, `Homologacao` = 2, `Producao` = 3.
+  O JSON grava o número, então não reordene os valores. Conexões salvas antes do item 1.2 leem
+  0 e abrem com "(escolha)".
 - O pacote `System.Security.Cryptography.ProtectedData` foi adicionado a
   `FerramentasDBA.Classes` por causa do DPAPI (no .NET moderno ele não faz parte da BCL).
 
@@ -301,7 +318,8 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
   pool: ao fechar a aba a sessão termina no servidor, que desfaz qualquer transação esquecida.
   O painel de objetos usa outra conexão, para não esperar a consulta em andamento.
 - **Erros:** `FireInfoMessageEventOnUserErrors` faz os erros comuns chegarem como mensagem, e o
-  script continua no lote seguinte, como no SSMS. Só falha grave ou tempo esgotado interrompe tudo.
+  script continua no lote seguinte, como no SSMS. Só falha grave, tempo esgotado ou erro no lote
+  de um `USE` que não trocou o banco interrompe tudo.
 - **Como arrumar:** `ExplicadorErroSql` traduz o número do erro em orientação. Para tabela, coluna ou
   procedure inexistente, `SugerirNomesAsync` busca nomes parecidos no banco.
 - **Limite de linhas:** o restante só é cancelado quando o lote é um único `SELECT`
@@ -311,6 +329,11 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
   `BP01` a `BP18`. A análise é só do texto: não vê dentro de SQL dinâmico nem de procedures. Os
   avisos críticos pedem confirmação, e "Somente leitura" recusa o script, mas nenhum dos dois é
   barreira de segurança. Quem protege os dados é a permissão do login.
+- **Avisos críticos (item 1.2):** BP01 (`UPDATE` e `DELETE` sem `WHERE`, fora de temporárias) e
+  BP02 (`TRUNCATE`, `DROP` de objeto, `ALTER TABLE ... DROP COLUMN`, `RESTORE DATABASE`/`LOG`,
+  `DBCC SHRINKFILE`/`SHRINKDATABASE`, `ALTER DATABASE ... COLLATE` e `ALTER COLUMN ... COLLATE`).
+  Cada aviso diz o banco que atinge: o escrito no nome; se não houver nome, o da aba e o de cada
+  `USE` anterior, porque um `USE` pode não ser executado (dentro de um `IF`, por exemplo).
 - Regra nova: acrescente em `AnalisadorBoasPraticas` e cubra em `ConsultaBoasPraticasTests` um
   caso que acusa e um parecido que **não** deve acusar.
 - **`AutocompletarSql`** decide, só pelo texto, o que cabe na posição do cursor. As colunas são
@@ -318,6 +341,27 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
   sozinho depois de `CREATE`, `ALTER` ou `DROP`.
 - **`TelaConsulta`** é a única tela que o `Menu_Raiz` guarda e reaproveita, para o texto não se
   perder ao navegar.
+
+**Limites para a documentação** (copiados do plano `docs/planos/item-1.2.md`, seção 8, com as
+correções R7, R8 e R10):
+
+1. Não são vistos comandos dentro de `EXEC`, SQL dinâmico, procedure ou trigger.
+2. Com apelido (`UPDATE p ... FROM Vendas.dbo.Pedido p`), é pedido o banco da aba, não o do `FROM`.
+3. Sinônimo ou view que aponta para outro banco não é percebido. Com servidor vinculado, é pedido só o nome do banco.
+4. `USE` escrito depois do comando num lote com `GO n` ou `WHILE`: o banco da segunda volta não é pedido.
+5. Só é crítico o que está na lista. `UPDATE` e `DELETE` com qualquer `WHERE` (até `1 = 1`), `MERGE`, `ALTER DATABASE ... SET`,
+   `DBCC CHECKDB` com reparo e `ALTER TABLE ... DROP CONSTRAINT x, COLUMN y` não pedem confirmação.
+6. Pode perguntar a mais: ao criar procedure com `DELETE` sem `WHERE`, em `DROP INDEX` de tabela temporária, e uma vez por grafia
+   quando a aba e o `USE` diferem só em maiúsculas.
+7. Banco em variável ou número (`RESTORE DATABASE @banco`, `DBCC SHRINKDATABASE (5)`) é recusado em Produção; nos outros
+   ambientes, Sim/Não.
+8. Erro no lote do `USE` para os lotes seguintes, em qualquer ambiente, quando o banco não foi trocado (e sempre nos erros 911,
+   916 e 40508). Se o `USE` funcionou e outro comando do lote deu erro, o script segue no banco novo, como no SSMS. Dentro do
+   mesmo lote quem decide é o servidor, e o que já rodou não é desfeito. Erro comum em lote sem `USE` não para o script.
+9. A proteção depende da marca escolhida no login e não substitui a permissão do login. O destino do Comparador ainda não tem
+   marca (item 1.4).
+10. "Plano estimado" recusa script com `SHOWPLAN_XML`, `SHOWPLAN_ALL` ou `SHOWPLAN_TEXT` fora de texto e de comentário, mesmo com
+    `ON`. Executar (F5) aceita.
 
 ## 9. Limitações conhecidas
 

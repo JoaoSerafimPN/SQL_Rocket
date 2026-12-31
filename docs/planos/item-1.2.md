@@ -190,7 +190,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Aceite: em Produção, `USE X; DELETE FROM dbo.T` pede o nome do banco da aba e "X" (um só se forem iguais); "Plano
     estimado" e script sem crítico não perguntam nada.
 
-- [ ] **10. `[haiku]` Documentação e roteiro**
+- [x] **10. `[haiku]` Documentação e roteiro**
   - Em `docs/DOCUMENTACAO_TECNICA.md`: §7.1 (ambiente obrigatório no login), §7.2 (faixa), §8 (como a confirmação funciona em
     Produção e quais operações cobre), §8.3 (campo `Classificacao`) e §8.4 (banco de cada aviso e regra `BP02` ampliada).
   - Em §8, corrigir "Confirmação de operações destrutivas" para citar `ConfirmacaoDestrutiva` como o caminho a usar em
@@ -476,3 +476,5 @@ executado contra um SQL Server.
   - Aceite: teste recusa `SET SHOWPLAN_ALL OFF` e `set showplan_text off`; os testes atuais da R8 passam.
 
 **Resultado:** com a R10 feita e os testes passando, o item segue para a tarefa 10 sem nova revisão.
+
+**Situação:** tarefa 10 feita (documentação em `DOCUMENTACAO_TECNICA.md` §7.1, §7.2, §8, §8.3 e §8.4, com os limites copiados). `dotnet test`: 386 passando. Item 1.2 marcado como `[x]` no `docs/ROADMAP.md`. Não há contagem de testes escrita nos documentos versionados, então nenhuma foi alterada.
