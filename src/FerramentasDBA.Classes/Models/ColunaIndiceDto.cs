@@ -1,9 +1,8 @@
 namespace FerramentasDBA.Classes.Models;
 
 /// <summary>
-/// Uma coluna-chave de um índice (ordem já refletida pela posição na lista
-/// de <see cref="IndiceDefinicaoDto.ColunasChave"/> — vem de
-/// sys.index_columns.key_ordinal). Usada por "Comparador &gt; Índices".
+/// Uma coluna-chave de um índice. A ordem é a da lista
+/// <c>DefinicaoIndice.Colunas</c> (sys.index_columns.key_ordinal).
 /// </summary>
 public sealed class ColunaIndiceDto
 {

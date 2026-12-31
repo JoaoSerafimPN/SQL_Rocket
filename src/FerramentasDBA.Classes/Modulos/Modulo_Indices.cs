@@ -712,7 +712,7 @@ public class Modulo_Indices
                 "SELECT referenced_object_id, key_index_id, name, " +
                 "    ISNULL(QUOTENAME(OBJECT_SCHEMA_NAME(parent_object_id)) + '.' + " +
                 "    QUOTENAME(OBJECT_NAME(parent_object_id)), N'(sem permissão para ver)') AS tabela_ " +
-                "FROM sys.foreign_keys WHERE " + Da("referenced_object_id") + ";"))
+                "FROM sys.foreign_keys WHERE " + Da("referenced_object_id") + " ORDER BY name;"))
             .ToLookup(l => Chave(l, "referenced_object_id", "key_index_id"));
         var colunas = (await Ler(
                 "SELECT IC.object_id, IC.index_id, C.name, IC.is_descending_key, IC.is_included_column " +
@@ -774,7 +774,7 @@ public class Modulo_Indices
     }
 
     /// <summary>Linhas como nome da coluna → valor (nulo para NULL).</summary>
-    private static async Task<List<Dictionary<string, object?>>> LerLinhasAsync(
+    internal static async Task<List<Dictionary<string, object?>>> LerLinhasAsync(
         SqlConnection conexao, string sql, CancellationToken ct, params (string Nome, object Valor)[] parametros)
     {
         await using var comando = conexao.CreateCommand();

@@ -1,3 +1,5 @@
+using FerramentasDBA.Classes.Infraestrutura;
+
 namespace FerramentasDBA.Classes.Models;
 
 /// <summary>
@@ -21,8 +23,8 @@ public sealed class ComparacaoIndiceDto
     public string DescricaoDestino { get; set; } = string.Empty;
 
     /// <summary>Definição completa do índice na Origem — null quando "Ausente na Origem".</summary>
-    public IndiceDefinicaoDto? DefinicaoOrigem { get; set; }
+    public DefinicaoIndice? DefinicaoOrigem { get; set; }
 
     /// <summary>Definição completa do índice no Destino — null quando "Ausente no Destino".</summary>
-    public IndiceDefinicaoDto? DefinicaoDestino { get; set; }
+    public DefinicaoIndice? DefinicaoDestino { get; set; }
 }

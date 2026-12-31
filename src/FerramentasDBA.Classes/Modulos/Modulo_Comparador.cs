@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using FerramentasDBA.Classes.Infraestrutura;
 using FerramentasDBA.Classes.Models;
 using Microsoft.Data.SqlClient;
@@ -31,15 +32,12 @@ public class Modulo_Comparador
     /// Produção) — casados por tabela + nome do índice. Cada linha do
     /// resultado vem com "Status" igual a "Igual", "Diferente", "Ausente na
     /// Origem" ou "Ausente no Destino" (ver <see cref="ComparacaoIndiceDto"/>).
+    /// O que entra na comparação está em <see cref="ScriptIndice.Diferencas"/>.
     /// </summary>
     /// <remarks>
-    /// Índices apoiados em PRIMARY KEY/UNIQUE CONSTRAINT são excluídos de
-    /// propósito — não podem ser recriados com um simples DROP/CREATE
-    /// INDEX (exigiriam ALTER TABLE DROP/ADD CONSTRAINT, fora do escopo
-    /// desta primeira versão) — só entram índices "soltos" (CREATE INDEX).
-    /// Índices columnstore/hash também ficam de fora (sintaxe de criação
-    /// bem diferente de um índice comum) — só CLUSTERED/NONCLUSTERED
-    /// tradicionais.
+    /// Chave primária, restrição única, índice hipotético, índice de view e
+    /// tipos que não são CLUSTERED/NONCLUSTERED ficam de fora
+    /// (ver <see cref="IndiceComparavel"/>).
     /// </remarks>
     public async Task<List<ComparacaoIndiceDto>> CompararIndicesAsync(
         Conectar_SQL conexaoOrigem,
@@ -48,8 +46,8 @@ public class Modulo_Comparador
         string bancoDestino,
         CancellationToken ct = default)
     {
-        var indicesOrigem = await ObterDefinicoesIndicesAsync(conexaoOrigem, bancoOrigem, ct);
-        var indicesDestino = await ObterDefinicoesIndicesAsync(conexaoDestino, bancoDestino, ct);
+        var indicesOrigem = MapaDeIndices((await LerIndicesAsync(conexaoOrigem, bancoOrigem, ct)).Where(IndiceComparavel), bancoOrigem);
+        var indicesDestino = MapaDeIndices((await LerIndicesAsync(conexaoDestino, bancoDestino, ct)).Where(IndiceComparavel), bancoDestino);
 
         var chaves = indicesOrigem.Keys.Union(indicesDestino.Keys, StringComparer.OrdinalIgnoreCase)
             .OrderBy(chave => chave, StringComparer.OrdinalIgnoreCase);
@@ -57,24 +55,24 @@ public class Modulo_Comparador
         var resultado = new List<ComparacaoIndiceDto>();
         foreach (var chave in chaves)
         {
-            indicesOrigem.TryGetValue(chave, out var defOrigem);
-            indicesDestino.TryGetValue(chave, out var defDestino);
+            var defOrigem = indicesOrigem.GetValueOrDefault(chave);
+            var defDestino = indicesDestino.GetValueOrDefault(chave);
 
             var referencia = defOrigem ?? defDestino!;
             var status = (defOrigem, defDestino) switch
             {
                 (null, not null) => "Ausente na Origem",
                 (not null, null) => "Ausente no Destino",
-                _ => DefinicoesIguais(defOrigem!, defDestino!) ? "Igual" : "Diferente"
+                _ => ScriptIndice.Diferencas(defOrigem!, defDestino!).Count == 0 ? "Igual" : "Diferente"
             };
 
             resultado.Add(new ComparacaoIndiceDto
             {
-                Tabela = referencia.TabelaCompleta,
-                NomeIndice = referencia.NomeIndice,
+                Tabela = $"{referencia.Esquema}.{referencia.Tabela}",
+                NomeIndice = referencia.Nome,
                 Status = status,
-                DescricaoOrigem = defOrigem?.Resumo ?? "(não existe)",
-                DescricaoDestino = defDestino?.Resumo ?? "(não existe)",
+                DescricaoOrigem = defOrigem is null ? "(não existe)" : ScriptIndice.Resumo(defOrigem),
+                DescricaoDestino = defDestino is null ? "(não existe)" : ScriptIndice.Resumo(defDestino),
                 DefinicaoOrigem = defOrigem,
                 DefinicaoDestino = defDestino
             });
@@ -83,63 +81,222 @@ public class Modulo_Comparador
         return resultado;
     }
 
+    public const string IndicesMudaram = "Os índices mudaram desde a comparação. Compare de novo. Nada foi alterado.";
+
     /// <summary>
-    /// Aplica a definição de índice de um lado no outro, para as linhas
-    /// informadas. <paramref name="origemParaDestino"/> = true copia a
-    /// definição da ORIGEM para o DESTINO (recriando lá, se já existir com
-    /// definição diferente); false copia do DESTINO para a ORIGEM. Uma
-    /// linha sem definição no lado "fonte" da direção escolhida (ex.:
-    /// índice que só existe do outro lado) é ignorada silenciosamente para
-    /// essa chamada — "Aplicar" nunca EXCLUI um índice sem ter uma
-    /// definição pronta pra recriá-lo no lugar. Todas as instruções são
-    /// enviadas como um único lote (uma conexão, uma execução), não uma
-    /// chamada por índice — e esse lote roda dentro de uma transação
-    /// explícita (<see cref="Conectar_SQL.ExecutarLoteEmTransacaoAsync"/>): se algum índice do
-    /// meio do lote falhar, os anteriores já aplicados nessa mesma chamada
-    /// são desfeitos também, em vez de deixar o banco com só parte do
-    /// "Aplicar" concluída.
+    /// Lê os dois lados de novo e monta o que seria aplicado, sem alterar nada:
+    /// o lote, os aplicáveis, os recusados com o motivo e os avisos.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Uma linha escolhida mudou desde a comparação.</exception>
+    public async Task<AplicacaoComparadorDto> PrepararAplicacaoAsync(
+        Conectar_SQL conexaoOrigem,
+        string bancoOrigem,
+        Conectar_SQL conexaoDestino,
+        string bancoDestino,
+        IReadOnlyList<ComparacaoIndiceDto> linhas,
+        bool origemParaDestino,
+        CancellationToken ct = default)
+    {
+        var indicesOrigem = await LerIndicesAsync(conexaoOrigem, bancoOrigem, ct);
+        var indicesDestino = await LerIndicesAsync(conexaoDestino, bancoDestino, ct);
+
+        await using var alvo = origemParaDestino
+            ? await AbrirNoBancoAsync(conexaoDestino, bancoDestino, ct)
+            : await AbrirNoBancoAsync(conexaoOrigem, bancoOrigem, ct);
+
+        var fillFactorPadrao = await Modulo_Indices.LerFillFactorPadraoAsync(alvo, ct);
+        var espacos = (await Modulo_Indices.LerLinhasAsync(alvo, "SELECT name FROM sys.data_spaces;", ct))
+            .Select(l => (string)l["name"]!).ToList();
+        // Onde está cada tabela hoje (heap ou clustered): criar um clustered noutro lugar a move.
+        var locais = (await Modulo_Indices.LerLinhasAsync(alvo,
+                "SELECT OBJECT_SCHEMA_NAME(I.object_id) AS esquema_, OBJECT_NAME(I.object_id) AS tabela_, D.name AS espaco_ " +
+                "FROM sys.indexes AS I JOIN sys.data_spaces AS D ON D.data_space_id = I.data_space_id " +
+                "JOIN sys.tables AS T ON T.object_id = I.object_id WHERE I.index_id IN (0, 1);", ct))
+            .Select(l => ((string)l["esquema_"]!, (string)l["tabela_"]!, (string)l["espaco_"]!)).ToList();
+
+        return PlanejarIndices(linhas, indicesOrigem, indicesDestino, fillFactorPadrao, espacos, locais, origemParaDestino);
+    }
+
+    /// <summary>
+    /// A parte sem conexão de <see cref="PrepararAplicacaoAsync"/>. As listas trazem
+    /// TODOS os índices de cada banco, inclusive chaves e restrições.
+    /// </summary>
+    /// <param name="fillFactorPadraoAlvo">Padrão do servidor alterado, para o índice com fill factor 0.</param>
+    /// <param name="locaisAlvo">Filegroup ou esquema de partição em que cada tabela do lado alterado está.</param>
+    /// <remarks>
+    /// "Aplicar" nunca exclui um índice sem ter a definição para recriá-lo no
+    /// lugar: o que só existe no lado alterado é apenas contado.
+    /// </remarks>
+    public static AplicacaoComparadorDto PlanejarIndices(
+        IReadOnlyList<ComparacaoIndiceDto> linhas,
+        IReadOnlyList<DefinicaoIndice> indicesOrigem,
+        IReadOnlyList<DefinicaoIndice> indicesDestino,
+        int fillFactorPadraoAlvo,
+        IReadOnlyCollection<string> espacosAlvo,
+        IReadOnlyList<(string Esquema, string Tabela, string Espaco)> locaisAlvo,
+        bool origemParaDestino)
+    {
+        var origem = MapaDeIndices(indicesOrigem, "de origem");
+        var destino = MapaDeIndices(indicesDestino, "de destino");
+        var indicesAlvo = origemParaDestino ? indicesDestino : indicesOrigem;
+
+        static DefinicaoIndice? Comparavel(Dictionary<string, DefinicaoIndice> mapa, string chave) =>
+            mapa.GetValueOrDefault(chave) is { } def && IndiceComparavel(def) ? def : null;
+        static bool Mudou(DefinicaoIndice? antes, DefinicaoIndice? agora) =>
+            JsonSerializer.Serialize(antes) != JsonSerializer.Serialize(agora);
+        static bool Mesmo(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        var aplicaveis = new List<(DefinicaoIndice Novo, DefinicaoIndice? Atual)>();
+        var recusados = new List<ItemRecusadoDto>();
+        var avisos = new List<string>();
+        var soNoAlvo = 0;
+
+        foreach (var linha in linhas)
+        {
+            var referencia = linha.DefinicaoOrigem ?? linha.DefinicaoDestino!;
+            var chave = ChaveDeIndice(referencia);
+            var agoraOrigem = Comparavel(origem, chave);
+            var agoraDestino = Comparavel(destino, chave);
+            if (Mudou(linha.DefinicaoOrigem, agoraOrigem) || Mudou(linha.DefinicaoDestino, agoraDestino))
+            {
+                throw new InvalidOperationException(IndicesMudaram);
+            }
+
+            var (fonte, atual) = origemParaDestino ? (agoraOrigem, agoraDestino) : (agoraDestino, agoraOrigem);
+            if (fonte is null)
+            {
+                soNoAlvo++;
+                continue;
+            }
+
+            if (atual is not null && ScriptIndice.Diferencas(fonte, atual).Count == 0)
+            {
+                continue;
+            }
+
+            var item = $"{fonte.Esquema}.{fonte.Tabela} / {fonte.Nome}";
+            var daTabela = indicesAlvo.Where(i => Mesmo(i.Esquema, fonte.Esquema) && Mesmo(i.Tabela, fonte.Tabela)).ToList();
+            var motivos = ScriptIndice.MotivosParaAplicar(fonte, daTabela, espacosAlvo);
+            if (motivos.Count > 0)
+            {
+                recusados.Add(new ItemRecusadoDto(item, motivos));
+                continue;
+            }
+
+            var local = locaisAlvo.FirstOrDefault(l => Mesmo(l.Esquema, fonte.Esquema) && Mesmo(l.Tabela, fonte.Tabela)).Espaco;
+            if (fonte.EhClustered && local is not null && !Mesmo(local, fonte.Filegroup!))
+            {
+                avisos.Add($"{item} é clustered e fica em \"{fonte.Filegroup}\": move a tabela inteira de \"{local}\" para lá.");
+            }
+
+            aplicaveis.Add((fonte with { FillFactor = ScriptIndice.FillFactorEfetivo(fonte.FillFactor, fillFactorPadraoAlvo) }, atual));
+        }
+
+        // Todas as exclusões antes (clustered por último) e depois as criações (clustered primeiro),
+        // para os nonclustered não serem reconstruídos à toa.
+        var comandos = aplicaveis.Where(a => a.Atual is not null).Select(a => a.Atual!).OrderBy(d => d.EhClustered)
+            .Select(ScriptIndice.MontarExclusao)
+            .Concat(aplicaveis.Select(a => a.Novo).OrderByDescending(d => d.EhClustered).Select(ScriptIndice.MontarRecriacao));
+
+        return new AplicacaoComparadorDto
+        {
+            Lote = string.Join("\n", comandos),
+            Aplicaveis = aplicaveis.Select(a => $"{a.Novo.Esquema}.{a.Novo.Tabela} / {a.Novo.Nome}").ToList(),
+            Recusados = recusados,
+            SoNoAlvo = soNoAlvo,
+            Avisos = avisos
+        };
+    }
+
+    /// <summary>
+    /// Aplica o que foi confirmado. Os dois lados são lidos e preparados outra vez,
+    /// e nada é executado se o lote não for idêntico ao confirmado. O lote roda numa
+    /// transação só: se um índice falhar, tudo volta.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Os índices mudaram desde a comparação ou a confirmação.</exception>
     public async Task AplicarIndicesAsync(
         Conectar_SQL conexaoOrigem,
         string bancoOrigem,
         Conectar_SQL conexaoDestino,
         string bancoDestino,
-        IEnumerable<ComparacaoIndiceDto> linhas,
+        IReadOnlyList<ComparacaoIndiceDto> linhas,
         bool origemParaDestino,
+        AplicacaoComparadorDto confirmado,
         CancellationToken ct = default)
     {
-        var lote = new StringBuilder();
-        foreach (var linha in linhas)
-        {
-            var definicaoFonte = origemParaDestino ? linha.DefinicaoOrigem : linha.DefinicaoDestino;
-            if (definicaoFonte is null)
-            {
-                continue;
-            }
+        var atual = await PrepararAplicacaoAsync(
+            conexaoOrigem, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino, ct);
 
-            var definicaoAtualNoAlvo = origemParaDestino ? linha.DefinicaoDestino : linha.DefinicaoOrigem;
-            if (definicaoAtualNoAlvo is not null)
-            {
-                lote.AppendLine($"DROP INDEX [{IdentificadorSql.EscaparColchetes(definicaoAtualNoAlvo.NomeIndice)}] ON [{IdentificadorSql.EscaparColchetes(definicaoAtualNoAlvo.Esquema)}].[{IdentificadorSql.EscaparColchetes(definicaoAtualNoAlvo.Tabela)}];");
-            }
-            lote.AppendLine(MontarCreateIndex(definicaoFonte));
+        await ConferirEExecutarAsync(
+            origemParaDestino ? conexaoDestino : conexaoOrigem,
+            origemParaDestino ? bancoDestino : bancoOrigem,
+            confirmado, atual, IndicesMudaram, ct);
+    }
+
+    private static async Task ConferirEExecutarAsync(
+        Conectar_SQL conexaoAlvo, string bancoAlvo, AplicacaoComparadorDto confirmado, AplicacaoComparadorDto atual,
+        string mensagemSeMudou, CancellationToken ct)
+    {
+        if (confirmado.Lote != atual.Lote)
+        {
+            throw new InvalidOperationException(mensagemSeMudou);
         }
 
-        if (lote.Length == 0)
+        if (atual.Lote.Length == 0)
         {
             return;
         }
 
-        var conexaoAlvo = origemParaDestino ? conexaoDestino : conexaoOrigem;
-        var bancoAlvo = origemParaDestino ? bancoDestino : bancoOrigem;
+        await using var conexao = await AbrirNoBancoAsync(conexaoAlvo, bancoAlvo, ct);
+        await Conectar_SQL.ExecutarLoteEmTransacaoAsync(conexao, atual.Lote, ct);
+    }
 
-        await using SqlConnection conexao = await conexaoAlvo.AbrirConexaoAsync(ct);
-        if (!string.IsNullOrWhiteSpace(bancoAlvo))
+    private static async Task<SqlConnection> AbrirNoBancoAsync(Conectar_SQL conexaoInfo, string banco, CancellationToken ct)
+    {
+        var conexao = await conexaoInfo.AbrirConexaoAsync(ct);
+        try
         {
-            conexao.ChangeDatabase(bancoAlvo);
+            if (!string.IsNullOrWhiteSpace(banco))
+            {
+                conexao.ChangeDatabase(banco);
+            }
+
+            return conexao;
+        }
+        catch
+        {
+            await conexao.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>Todos os índices das tabelas de usuário do banco, inclusive chaves e restrições.</summary>
+    private static async Task<List<DefinicaoIndice>> LerIndicesAsync(Conectar_SQL conexaoInfo, string banco, CancellationToken ct)
+    {
+        await using var conexao = await AbrirNoBancoAsync(conexaoInfo, banco, ct);
+        return await Modulo_Indices.LerDefinicoesAsync(conexao, null, null, ct);
+    }
+
+    /// <summary>Os índices que o Comparador mostra e recria (os criados com CREATE INDEX).</summary>
+    public static bool IndiceComparavel(DefinicaoIndice def) =>
+        !def.EhRestricao && !def.Hipotetico && def.Tipo is "CLUSTERED" or "NONCLUSTERED";
+
+    private static string ChaveDeIndice(DefinicaoIndice def) => $"{def.Esquema}\u0001{def.Tabela}\u0001{def.Nome}";
+
+    private static Dictionary<string, DefinicaoIndice> MapaDeIndices(IEnumerable<DefinicaoIndice> indices, string banco)
+    {
+        var mapa = new Dictionary<string, DefinicaoIndice>(StringComparer.OrdinalIgnoreCase);
+        foreach (var indice in indices)
+        {
+            if (!mapa.TryAdd(ChaveDeIndice(indice), indice))
+            {
+                throw new InvalidOperationException(
+                    $"O banco {banco} tem índices que o programa não distingue (os nomes só diferem em maiúsculas): " +
+                    $"{indice.Esquema}.{indice.Tabela} / {indice.Nome}. Nada foi alterado.");
+            }
         }
 
-        await Conectar_SQL.ExecutarLoteEmTransacaoAsync(conexao, lote.ToString(), ct);
+        return mapa;
     }
 
     /// <summary>
@@ -323,123 +480,6 @@ public class Modulo_Comparador
         }
 
         await Conectar_SQL.ExecutarLoteEmTransacaoAsync(conexao, lote.ToString(), ct);
-    }
-
-    /// <summary>
-    /// Coleta a definição de todos os índices "soltos" (não apoiados em
-    /// PRIMARY KEY/UNIQUE CONSTRAINT, só CLUSTERED/NONCLUSTERED) do banco
-    /// informado, indexados por "esquema.tabela.índice" — usado por
-    /// <see cref="CompararIndicesAsync"/> para os dois lados da comparação.
-    /// </summary>
-    private static async Task<Dictionary<string, IndiceDefinicaoDto>> ObterDefinicoesIndicesAsync(
-        Conectar_SQL conexaoInfo, string banco, CancellationToken ct)
-    {
-        var indices = new Dictionary<string, IndiceDefinicaoDto>(StringComparer.OrdinalIgnoreCase);
-
-        await using SqlConnection conexao = await conexaoInfo.AbrirConexaoAsync(ct);
-        if (!string.IsNullOrWhiteSpace(banco))
-        {
-            conexao.ChangeDatabase(banco);
-        }
-
-        await using SqlCommand comando = conexao.CreateCommand();
-        comando.CommandText = @"
-            SELECT
-                s.name AS Esquema, t.name AS Tabela, i.name AS NomeIndice,
-                i.is_unique AS Unico, i.type_desc AS TipoIndice,
-                c.name AS NomeColuna, ic.is_descending_key AS Descendente, ic.is_included_column AS Incluida
-            FROM sys.indexes i
-            INNER JOIN sys.tables t ON i.object_id = t.object_id
-            INNER JOIN sys.schemas s ON t.schema_id = s.schema_id
-            INNER JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
-            INNER JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
-            WHERE i.name IS NOT NULL
-              AND i.is_hypothetical = 0
-              AND i.is_primary_key = 0
-              AND i.is_unique_constraint = 0
-              AND i.type_desc IN ('CLUSTERED', 'NONCLUSTERED')
-              AND t.is_ms_shipped = 0
-            ORDER BY s.name, t.name, i.name, ic.key_ordinal, ic.index_column_id;";
-
-        await using SqlDataReader leitor = await comando.ExecuteReaderAsync(ct);
-        while (await leitor.ReadAsync(ct))
-        {
-            var esquema = leitor.GetString(0);
-            var tabela = leitor.GetString(1);
-            var nomeIndice = leitor.GetString(2);
-            var chave = $"{esquema}.{tabela}.{nomeIndice}";
-
-            if (!indices.TryGetValue(chave, out var definicao))
-            {
-                definicao = new IndiceDefinicaoDto
-                {
-                    Esquema = esquema,
-                    Tabela = tabela,
-                    NomeIndice = nomeIndice,
-                    Unico = leitor.GetBoolean(3),
-                    TipoIndice = leitor.GetString(4)
-                };
-                indices[chave] = definicao;
-            }
-
-            if (leitor.GetBoolean(7))
-            {
-                definicao.ColunasIncluidas.Add(leitor.GetString(5));
-            }
-            else
-            {
-                definicao.ColunasChave.Add(new ColunaIndiceDto { Nome = leitor.GetString(5), Descendente = leitor.GetBoolean(6) });
-            }
-        }
-
-        return indices;
-    }
-
-    /// <summary>
-    /// Compara a estrutura funcional de duas definições de índice — nome
-    /// já é o mesmo (é a chave usada para casar as duas), então só entram
-    /// aqui: unicidade, tipo (CLUSTERED/NONCLUSTERED), colunas-chave (na
-    /// mesma ordem e direção ASC/DESC) e colunas incluídas (como conjunto —
-    /// a ordem de INCLUDE não afeta o funcionamento do índice).
-    /// </summary>
-    private static bool DefinicoesIguais(IndiceDefinicaoDto a, IndiceDefinicaoDto b)
-    {
-        if (a.Unico != b.Unico || !string.Equals(a.TipoIndice, b.TipoIndice, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (a.ColunasChave.Count != b.ColunasChave.Count)
-        {
-            return false;
-        }
-
-        for (var i = 0; i < a.ColunasChave.Count; i++)
-        {
-            if (!string.Equals(a.ColunasChave[i].Nome, b.ColunasChave[i].Nome, StringComparison.OrdinalIgnoreCase)
-                || a.ColunasChave[i].Descendente != b.ColunasChave[i].Descendente)
-            {
-                return false;
-            }
-        }
-
-        var incluidasA = new HashSet<string>(a.ColunasIncluidas, StringComparer.OrdinalIgnoreCase);
-        var incluidasB = new HashSet<string>(b.ColunasIncluidas, StringComparer.OrdinalIgnoreCase);
-        return incluidasA.SetEquals(incluidasB);
-    }
-
-    private static string MontarCreateIndex(IndiceDefinicaoDto definicao)
-    {
-        var colunasChave = string.Join(", ", definicao.ColunasChave.Select(c => $"[{IdentificadorSql.EscaparColchetes(c.Nome)}] {(c.Descendente ? "DESC" : "ASC")}"));
-        var sql = $"CREATE {(definicao.Unico ? "UNIQUE " : string.Empty)}{definicao.TipoIndice} INDEX [{IdentificadorSql.EscaparColchetes(definicao.NomeIndice)}] " +
-                  $"ON [{IdentificadorSql.EscaparColchetes(definicao.Esquema)}].[{IdentificadorSql.EscaparColchetes(definicao.Tabela)}] ({colunasChave})";
-
-        if (definicao.ColunasIncluidas.Count > 0)
-        {
-            sql += $" INCLUDE ({string.Join(", ", definicao.ColunasIncluidas.Select(c => $"[{IdentificadorSql.EscaparColchetes(c)}]"))})";
-        }
-
-        return sql + ";";
     }
 
     /// <summary>Nomes de tipo (sys.types.name) cujo tamanho é em caracteres/bytes (precisa de "(n)" ou "(MAX)").</summary>

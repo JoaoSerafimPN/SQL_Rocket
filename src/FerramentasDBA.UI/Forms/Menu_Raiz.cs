@@ -1834,7 +1834,8 @@ public partial class Menu_Raiz : Form
             Cursor = Cursors.WaitCursor;
             try
             {
-                await _moduloComparador.AplicarIndicesAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
+                var preparado = await _moduloComparador.PrepararAplicacaoAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino);
+                await _moduloComparador.AplicarIndicesAsync(_conectarSql, bancoOrigem, conexaoDestino, bancoDestino, linhas, origemParaDestino, preparado);
                 lblStatus.Text = $"{linhas.Count} índice(s) aplicado(s) ({direcaoTexto}) em {DateTime.Now:HH:mm:ss}. Atualizando comparação...";
             }
             catch (Exception ex)
