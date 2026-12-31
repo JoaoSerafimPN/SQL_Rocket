@@ -106,7 +106,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Aceite: testes provam que um JSON antigo, sem o campo, abre como `NaoInformada` com os demais dados intactos; que
     `Producao` vai e volta do JSON; e que `NomeConfere` recusa vazio, nome parcial e caixa diferente.
 
-- [ ] **2. `[sonnet]` Campo "AMBIENTE" no login**
+- [x] **2. `[sonnet]` Campo "AMBIENTE" no login**
   - Combo `cmbClassificacao` com "(escolha)", "Desenvolvimento", "Homologação" e "Produção", em x=208, y=298, largura 124,
     rótulo em y=278. `txtBancoDados` passa a 172 de largura. A altura da janela não muda.
   - Gravar em `SalvarConexaoAtual`, preencher em `AplicarConexaoSelecionada` (depois do servidor) e enviar em

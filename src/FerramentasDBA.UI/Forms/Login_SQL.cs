@@ -31,6 +31,15 @@ public partial class Login_SQL : Form
 
         AjustarConfiancaCertificado();
         txtServidor.TextChanged += (_, _) => AjustarConfiancaCertificado();
+        // Outro servidor, outra escolha: senão a conexão "Desenvolvimento" com o
+        // servidor trocado pelo de produção entraria sem a proteção.
+        txtServidor.TextChanged += (_, _) =>
+        {
+            if (!_preenchendoCampos)
+            {
+                cmbClassificacao.SelectedIndex = 0;
+            }
+        };
         chkConfiarCertificado.Click += (_, _) => _usuarioEscolheuConfiancaCertificado = true;
 
         MontarComboAutenticacao();
@@ -110,6 +119,8 @@ public partial class Login_SQL : Form
     /// </summary>
     private bool _preenchendoCampos;
 
+    private ClassificacaoConexao ClassificacaoSelecionada => (ClassificacaoConexao)cmbClassificacao.SelectedIndex;
+
     private void CarregarConexoesSalvas(string? selecionar = null)
     {
         cmbConexoesSalvas.Items.Clear();
@@ -143,6 +154,8 @@ public partial class Login_SQL : Form
         {
             txtServidor.Text = conexao.ServerName;
             txtBancoDados.Text = conexao.InitialDatabase ?? string.Empty;
+            cmbClassificacao.SelectedIndex =
+                Enum.IsDefined(conexao.Classificacao) ? (int)conexao.Classificacao : 0;
 
             for (var i = 0; i < cmbAutenticacao.Items.Count; i++)
             {
@@ -231,7 +244,8 @@ public partial class Login_SQL : Form
                 SenhaProtegida = !ehWindows && chkGuardarSenha.Checked
                     ? ConexoesSalvas.ProtegerSenha(txtSenha.Text)
                     : null,
-                ConfiarCertificadoServidor = chkConfiarCertificado.Checked
+                ConfiarCertificadoServidor = chkConfiarCertificado.Checked,
+                Classificacao = ClassificacaoSelecionada
             });
 
             CarregarConexoesSalvas(nome);
@@ -408,6 +422,14 @@ public partial class Login_SQL : Form
             return;
         }
 
+        if (ClassificacaoSelecionada == ClassificacaoConexao.NaoInformada)
+        {
+            MessageBox.Show(this, "Escolha o ambiente deste servidor (Desenvolvimento, Homologação ou Produção).",
+                "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            cmbClassificacao.Focus();
+            return;
+        }
+
         var configuracao = new ConnectionSettings
         {
             ServerName = servidor,
@@ -436,7 +458,8 @@ public partial class Login_SQL : Form
             // AjustarConfiancaCertificado). Antes era "true" fixo: a conexão
             // era criptografada mas o certificado do servidor NUNCA era
             // validado, inclusive contra Azure SQL pela internet.
-            ConfiarCertificadoServidor = chkConfiarCertificado.Checked
+            ConfiarCertificadoServidor = chkConfiarCertificado.Checked,
+            Classificacao = ClassificacaoSelecionada
         };
 
         SetTelaOcupada(true);
@@ -497,6 +520,7 @@ public partial class Login_SQL : Form
         btnCancelar.Enabled = !ocupada;
         txtServidor.Enabled = !ocupada;
         txtBancoDados.Enabled = !ocupada;
+        cmbClassificacao.Enabled = !ocupada;
         txtUsuario.Enabled = !ocupada;
         txtSenha.Enabled = !ocupada;
     }

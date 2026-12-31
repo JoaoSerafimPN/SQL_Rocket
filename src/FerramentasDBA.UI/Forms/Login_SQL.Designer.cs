@@ -24,6 +24,7 @@ partial class Login_SQL
     internal Button btnExcluirConexao = null!;
     internal ComboBox cmbAutenticacao = null!;
     internal CheckBox chkGuardarSenha = null!;
+    internal ComboBox cmbClassificacao = null!;
     internal Label lblUsuario = null!;
     internal Label lblSenha = null!;
 
@@ -56,6 +57,7 @@ partial class Login_SQL
         this.btnExcluirConexao = new Button();
         this.cmbAutenticacao = new ComboBox();
         this.chkGuardarSenha = new CheckBox();
+        this.cmbClassificacao = new ComboBox();
         this.SuspendLayout();
 
         var corAccent = Color.FromArgb(47, 111, 237);
@@ -199,9 +201,10 @@ partial class Login_SQL
             Location = new Point(28, 278)
         };
         this.txtBancoDados.Location = new Point(28, 298);
-        this.txtBancoDados.Size = new Size(304, 26);
+        this.txtBancoDados.Size = new Size(172, 26);
         this.txtBancoDados.BorderStyle = BorderStyle.FixedSingle;
-        this.txtBancoDados.PlaceholderText = "Ex: master — obrigatório p/ maioria dos logins do Azure SQL";
+        // Texto curto: o campo divide a linha com "AMBIENTE"; a explicação está na dica de tela.
+        this.txtBancoDados.PlaceholderText = "Ex: master";
         // Tooltip com a explicação completa (não cabe como PlaceholderText
         // sem cortar) — aparece ao passar o mouse sobre o campo.
         var dicaBancoDados = new ToolTip();
@@ -211,6 +214,22 @@ partial class Login_SQL
             "é um \"contained database user\" válido só dentro de UM banco específico — " +
             "informe aqui o nome desse banco, senão a conexão tenta abrir no banco " +
             "padrão do login (geralmente \"master\") e falha com \"Login failed\".");
+
+        // Ambiente do servidor. A ordem dos itens é a do enum ClassificacaoConexao
+        // (o índice 0, "(escolha)", é NaoInformada).
+        var lblClassificacao = new Label
+        {
+            Text = "AMBIENTE",
+            Font = new Font("Segoe UI", 8F, FontStyle.Bold),
+            ForeColor = corTextoSecundario,
+            AutoSize = true,
+            Location = new Point(208, 278)
+        };
+        this.cmbClassificacao.Location = new Point(208, 298);
+        this.cmbClassificacao.Size = new Size(124, 26);
+        this.cmbClassificacao.DropDownStyle = ComboBoxStyle.DropDownList;
+        this.cmbClassificacao.Items.AddRange(new object[] { "(escolha)", "Desenvolvimento", "Homologação", "Produção" });
+        this.cmbClassificacao.SelectedIndex = 0;
 
         // Campo: Usuário
         this.lblUsuario = new Label
@@ -306,6 +325,9 @@ partial class Login_SQL
             "cada conexão.");
         dicas.SetToolTip(this.cmbConexoesSalvas,
             "Conexões que você salvou. Escolher uma preenche os campos abaixo.");
+        dicas.SetToolTip(this.cmbClassificacao,
+            "Obrigatório para conectar. Em Produção, operações que apagam ou alteram dados pedem o nome do " +
+            "banco. Conexão salva antes deste campo precisa ser salva de novo para guardar o ambiente.");
 
         this.pnlCartao.Controls.Add(lblConexoesSalvas);
         this.pnlCartao.Controls.Add(this.cmbConexoesSalvas);
@@ -321,6 +343,8 @@ partial class Login_SQL
         this.pnlCartao.Controls.Add(this.txtServidor);
         this.pnlCartao.Controls.Add(lblBancoDados);
         this.pnlCartao.Controls.Add(this.txtBancoDados);
+        this.pnlCartao.Controls.Add(lblClassificacao);
+        this.pnlCartao.Controls.Add(this.cmbClassificacao);
         this.pnlCartao.Controls.Add(this.lblUsuario);
         this.pnlCartao.Controls.Add(this.txtUsuario);
         this.pnlCartao.Controls.Add(this.lblSenha);
