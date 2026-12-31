@@ -38,6 +38,16 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   - Na Limpeza, com o campo do banco vazio, recusar a exclusão em vez de usar o banco do login.
   - Teste automático da regra que compara o carregado com o selecionado, e passos no teste manual.
   - *Código pronto; os testes em servidor ainda não foram feitos (passos 17 a 20 do roteiro no fim deste arquivo).*
+- [ ] **1.7 Nada perdido em silêncio e dicas soltas.** *Fazer antes do 1.3 (versão 1.1.0).*
+  - Comparador de Índices: filtro, fill factor, compressão, filegroup e as outras opções entram na comparação e
+    na recriação. O que não der para preservar é recusado, com o motivo, inclusive quando o filegroup ou a
+    partição não existe no lado alterado.
+  - Rebuild: não trocar mais `PAD_INDEX`, os dois bloqueios (`ALLOW_ROW_LOCKS` e `ALLOW_PAGE_LOCKS`) nem
+    `STATISTICS_NORECOMPUTE` do índice.
+  - Collation: recusar coluna com máscara (`MASKED`) ou `SPARSE`, com o motivo.
+  - Editor: a confirmação de comando crítico mostra os bancos atingidos em todos os ambientes.
+  - Dicas de células que ficam soltas na tela depois de trocar de página.
+  - Corrigir duas frases antigas da documentação técnica.
 - [ ] **1.3 Versão 1.1.0:** atualizar os dois `.csproj`, `installer/Product.wxs`, a tela Sobre e
   o manual; gerar o instalador e publicar em Releases no GitHub.
   - *Conferir antes de gerar o instalador (testes do editor que ainda não foram feitos):* tabela
