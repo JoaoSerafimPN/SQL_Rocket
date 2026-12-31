@@ -32,6 +32,20 @@ desenvolver. Ao terminar um item: compile, rode os testes, marque com `[x]` e fa
   senhas (`CREATE LOGIN`), então não gravar esses comandos.
 - [ ] **2.4 Recuperar os scripts** não salvos quando o programa fecha sem querer.
 - [ ] **2.5 Abrir no editor** a partir do Top 25 e do Active Monitor.
+- [ ] **2.6 Revisar com IA.** Botão separado no editor; as regras fixas de "Boas práticas" continuam
+  como estão. Só começar depois do 1.1.
+  - **Decidir antes:** a empresa permite enviar consultas e nomes de tabelas para fora? Se sim, qual
+    serviço de IA. Se não, avaliar um modelo rodando na própria máquina.
+  - Só envia quando a pessoa clica, e antes mostra exatamente o texto que vai sair.
+  - Troca textos, números e datas da consulta por marcadores (`LeitorTSql` já separa esses
+    trechos) e remove os comentários. Vai só a consulta e a estrutura das tabelas citadas;
+    nunca linhas de resultado, nome do servidor ou login.
+  - Devolve os problemas, a explicação e uma versão sugerida ao lado da original. A pessoa escolhe
+    se usa. A IA nunca executa nada, e a versão aceita passa pelas mesmas confirmações do F5.
+  - Cada pessoa informa a própria chave, protegida com DPAPI como as senhas em `ConexoesSalvas`.
+    O repositório é público: nenhuma chave no código.
+  - Sem chave ou sem internet, o resto do editor funciona normalmente.
+  - Testes: a troca por marcadores não pode deixar passar nenhum valor da consulta.
 
 ## Etapa 3 — Segurança e confiança
 
