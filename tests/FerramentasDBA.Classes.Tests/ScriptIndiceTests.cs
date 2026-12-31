@@ -218,4 +218,137 @@ public class ScriptIndiceTests
     [InlineData(70, 80, 70)]  // fill factor do próprio índice nunca é trocado
     public void FillFactorEfetivo_SoTrocaOZeroComPadraoAlterado(int doIndice, int padrao, int esperado) =>
         Assert.Equal(esperado, ScriptIndice.FillFactorEfetivo(doIndice, padrao));
+
+    public static TheoryData<string> Comparadas => new()
+    {
+        "único", "tipo", "colunas-chave", "INCLUDE", "filtro", "fill factor", "PAD_INDEX", "IGNORE_DUP_KEY",
+        "ALLOW_ROW_LOCKS", "ALLOW_PAGE_LOCKS", "STATISTICS_NORECOMPUTE", "OPTIMIZE_FOR_SEQUENTIAL_KEY",
+        "compressão", "filegroup", "desabilitado", "particionado"
+    };
+
+    [Theory]
+    [MemberData(nameof(Comparadas))]
+    public void Diferencas_CadaOpcaoApareceSozinha(string opcao)
+    {
+        var base_ = Indice();
+        var outro = opcao switch
+        {
+            "único" => base_ with { Unico = true },
+            "tipo" => base_ with { Tipo = "CLUSTERED" },
+            "colunas-chave" => base_ with { Colunas = new ColunaIndiceDto[] { new() { Nome = "Data", Descendente = true } } },
+            "INCLUDE" => base_ with { Incluidas = new[] { "Cod" } },
+            "filtro" => base_ with { Filtro = "([Id]>(0))" },
+            "fill factor" => base_ with { FillFactor = 80 },
+            "PAD_INDEX" => base_ with { PadIndex = true },
+            "IGNORE_DUP_KEY" => base_ with { IgnorarChaveDuplicada = true },
+            "ALLOW_ROW_LOCKS" => base_ with { BloqueioDeLinha = false },
+            "ALLOW_PAGE_LOCKS" => base_ with { BloqueioDePagina = false },
+            "STATISTICS_NORECOMPUTE" => base_ with { SemRecalculoEstatistica = true },
+            "OPTIMIZE_FOR_SEQUENTIAL_KEY" => base_ with { OtimizarChaveSequencial = true },
+            "compressão" => base_ with { Compressao = "PAGE" },
+            "filegroup" => base_ with { Filegroup = "OUTRO" },
+            "desabilitado" => base_ with { Desabilitado = true },
+            _ => base_ with { Particionado = true }
+        };
+
+        Assert.Equal(opcao, Assert.Single(ScriptIndice.Diferencas(base_, outro)));
+        Assert.Equal(opcao, Assert.Single(ScriptIndice.Diferencas(outro, base_)));
+    }
+
+    [Fact]
+    public void Diferencas_IguaisApesarDeFillFactor100EOrdemDoInclude()
+    {
+        var a = Indice() with { Incluidas = new[] { "Cod", "Nome" }, FillFactor = 0 };
+        var b = Indice() with { Incluidas = new[] { "nome", "COD" }, FillFactor = 100 };
+
+        Assert.Empty(ScriptIndice.Diferencas(a, b));
+    }
+
+    [Fact]
+    public void Diferencas_FiltroDiferenciaMaiusculas_EColunaEmOutraOrdemDifere()
+    {
+        Assert.Equal(new[] { "filtro" },
+            ScriptIndice.Diferencas(Indice() with { Filtro = "([N]='ABC')" }, Indice() with { Filtro = "([N]='abc')" }));
+
+        var ab = Indice() with { Colunas = new ColunaIndiceDto[] { new() { Nome = "A" }, new() { Nome = "B" } } };
+        var ba = Indice() with { Colunas = new ColunaIndiceDto[] { new() { Nome = "B" }, new() { Nome = "A" } } };
+        Assert.Equal(new[] { "colunas-chave" }, ScriptIndice.Diferencas(ab, ba));
+    }
+
+    [Fact]
+    public void Resumo_MostraOpcoesEEstado()
+    {
+        var indice = Indice() with { Filtro = "([Id]>(0))", FillFactor = 80, Desabilitado = true };
+
+        Assert.Equal("NONCLUSTERED ([Data] ASC) WHERE ([Id]>(0)) WITH (FILLFACTOR = 80) ON [PRIMARY] desabilitado",
+            ScriptIndice.Resumo(indice));
+        Assert.Equal("NONCLUSTERED ([Data] ASC) particionado em PS_Ano (faixas não comparadas)",
+            ScriptIndice.Resumo(Indice() with { Particionado = true, Filegroup = "PS_Ano" }));
+    }
+
+    private static readonly string[] Espacos = { "PRIMARY" };
+
+    private static string MotivoUnico(DefinicaoIndice fonte, params DefinicaoIndice[] noAlvo) =>
+        Assert.Single(ScriptIndice.MotivosParaAplicar(fonte, noAlvo, Espacos));
+
+    [Fact]
+    public void MotivosParaAplicar_NadaASeRecusar()
+    {
+        Assert.Empty(ScriptIndice.MotivosParaAplicar(Indice(), new[] { Indice() with { Filtro = "([Id]>(1))" } }, Espacos));
+        Assert.Empty(ScriptIndice.MotivosParaAplicar(Indice(), Array.Empty<DefinicaoIndice>(), Espacos));
+        // Chave estrangeira e índice desabilitado só no lado copiado: lá nada é apagado.
+        Assert.Empty(ScriptIndice.MotivosParaAplicar(Indice() with
+        {
+            Tipo = "CLUSTERED",
+            OutroIndiceDesabilitado = true,
+            ChavesEstrangeiras = new ChaveEstrangeiraDependente[] { new("FK", "[dbo].[F]") }
+        }, Array.Empty<DefinicaoIndice>(), Espacos));
+    }
+
+    [Fact]
+    public void MotivosParaAplicar_DizDeQueLadoE()
+    {
+        Assert.StartsWith("no lado copiado, ", MotivoUnico(Indice() with { Particionado = true }));
+        Assert.Contains("não seria copiada", MotivoUnico(Indice() with { TemDescricao = true }));
+        Assert.StartsWith("no lado alterado, ", MotivoUnico(Indice(), Indice() with { TemDescricao = true }));
+        Assert.Contains("particionado", MotivoUnico(Indice(), Indice() with { Particionado = true }));
+        Assert.Contains("desabilitado", MotivoUnico(Indice(), Indice() with { Desabilitado = true }));
+        Assert.Contains("FK", MotivoUnico(Indice(), Indice() with
+        {
+            ChavesEstrangeiras = new ChaveEstrangeiraDependente[] { new("FK", "[dbo].[F]") }
+        }));
+    }
+
+    [Fact]
+    public void MotivosParaAplicar_FilegroupQueNaoExisteNoAlvo() =>
+        Assert.Contains("\"FG_Teste\"", MotivoUnico(Indice() with { Filegroup = "FG_Teste" }));
+
+    [Fact]
+    public void MotivosParaAplicar_OutroClusteredNoAlvo()
+    {
+        var fonte = Indice() with { Tipo = "CLUSTERED" };
+
+        Assert.Contains("PK_C", MotivoUnico(fonte, Indice(nome: "PK_C") with { Tipo = "CLUSTERED", ChavePrimaria = true }));
+        Assert.Contains("CCI", MotivoUnico(fonte, Indice(nome: "CCI") with { Tipo = "CLUSTERED COLUMNSTORE" }));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void MotivosParaAplicar_ChaveOuRestricaoComOMesmoNome(bool chave, bool restricao) =>
+        Assert.Contains("mesmo nome",
+            MotivoUnico(Indice(), Indice() with { ChavePrimaria = chave, RestricaoUnica = restricao }));
+
+    [Fact]
+    public void MotivosParaAplicar_ClusteredReligariaDesabilitado()
+    {
+        var desabilitado = Indice(nome: "IX_Off") with { Desabilitado = true };
+
+        Assert.Contains("desabilitado", MotivoUnico(Indice() with { Tipo = "CLUSTERED" }, desabilitado));
+        // Substituindo um clustered que já existe: um motivo só.
+        Assert.Contains("desabilitado", MotivoUnico(Indice() with { Tipo = "CLUSTERED" },
+            Indice() with { Tipo = "CLUSTERED", OutroIndiceDesabilitado = true }, desabilitado));
+        // Nonclustered não religa nada.
+        Assert.Empty(ScriptIndice.MotivosParaAplicar(Indice(), new[] { desabilitado }, Espacos));
+    }
 }

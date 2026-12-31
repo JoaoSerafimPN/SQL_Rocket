@@ -110,6 +110,129 @@ public static class ScriptIndice
         return motivos;
     }
 
+    /// <summary>
+    /// Nomes do que difere entre duas definições do mesmo índice; vazia quando são
+    /// iguais. Fill factor 0 e 100 são o mesmo. O filtro diferencia maiúsculas,
+    /// porque 'ABC' e 'abc' podem ser filtros diferentes.
+    /// </summary>
+    public static List<string> Diferencas(DefinicaoIndice a, DefinicaoIndice b)
+    {
+        var diferencas = new List<string>();
+        void Se(bool diferente, string nome)
+        {
+            if (diferente)
+            {
+                diferencas.Add(nome);
+            }
+        }
+
+        static bool Outro(string? x, string? y) => !string.Equals(x, y, StringComparison.OrdinalIgnoreCase);
+        static int Fill(int valor) => valor == 100 ? 0 : valor;
+
+        Se(a.Unico != b.Unico, "único");
+        Se(Outro(a.Tipo, b.Tipo), "tipo");
+        Se(a.Colunas.Count != b.Colunas.Count
+            || a.Colunas.Zip(b.Colunas).Any(p => Outro(p.First.Nome, p.Second.Nome) || p.First.Descendente != p.Second.Descendente),
+            "colunas-chave");
+        Se(!new HashSet<string>(a.Incluidas, StringComparer.OrdinalIgnoreCase).SetEquals(b.Incluidas), "INCLUDE");
+        Se(!string.Equals(a.Filtro ?? string.Empty, b.Filtro ?? string.Empty, StringComparison.Ordinal), "filtro");
+        Se(Fill(a.FillFactor) != Fill(b.FillFactor), "fill factor");
+        Se(a.PadIndex != b.PadIndex, "PAD_INDEX");
+        Se(a.IgnorarChaveDuplicada != b.IgnorarChaveDuplicada, "IGNORE_DUP_KEY");
+        Se(a.BloqueioDeLinha != b.BloqueioDeLinha, "ALLOW_ROW_LOCKS");
+        Se(a.BloqueioDePagina != b.BloqueioDePagina, "ALLOW_PAGE_LOCKS");
+        Se(a.SemRecalculoEstatistica != b.SemRecalculoEstatistica, "STATISTICS_NORECOMPUTE");
+        Se(a.OtimizarChaveSequencial != b.OtimizarChaveSequencial, "OPTIMIZE_FOR_SEQUENTIAL_KEY");
+        Se(Outro(a.Compressao, b.Compressao), "compressão");
+        Se(Outro(a.Filegroup, b.Filegroup), "filegroup");
+        Se(a.Desabilitado != b.Desabilitado, "desabilitado");
+        Se(a.Particionado != b.Particionado, "particionado");
+
+        return diferencas;
+    }
+
+    /// <summary>Texto da grade de comparação: as mesmas opções de <see cref="MontarRecriacao"/> e o estado do índice.</summary>
+    public static string Resumo(DefinicaoIndice def)
+    {
+        var partes = new List<string> { $"{(def.Unico ? "UNIQUE " : string.Empty)}{def.Tipo} ({ColunasChave(def)})" };
+        partes.AddRange(Complementos(def));
+        if (def.Particionado)
+        {
+            partes.Add($"particionado em {def.Filegroup} (faixas não comparadas)");
+        }
+        else if (!string.IsNullOrWhiteSpace(def.Filegroup))
+        {
+            partes.Add($"ON {Nome(def.Filegroup)}");
+        }
+
+        if (def.Desabilitado)
+        {
+            partes.Add("desabilitado");
+        }
+
+        return string.Join(" ", partes);
+    }
+
+    /// <summary>
+    /// Recusas do Comparador antes de levar <paramref name="fonte"/> (lado copiado)
+    /// para o lado alterado. O índice copiado precisa poder ser refeito, e o que
+    /// será apagado no alvo não pode ter nada que se perderia. Vazia quando pode.
+    /// </summary>
+    /// <param name="indicesDaTabelaNoAlvo">Todos os índices da tabela no lado alterado, inclusive chaves e restrições.</param>
+    /// <param name="espacosDoAlvo">Nomes dos filegroups e esquemas de partição do lado alterado.</param>
+    public static List<string> MotivosParaAplicar(
+        DefinicaoIndice fonte, IReadOnlyList<DefinicaoIndice> indicesDaTabelaNoAlvo, IEnumerable<string> espacosDoAlvo)
+    {
+        static bool MesmoNome(DefinicaoIndice a, DefinicaoIndice b) => string.Equals(a.Nome, b.Nome, StringComparison.OrdinalIgnoreCase);
+
+        // No lado copiado nada é apagado: chave estrangeira e índice desabilitado de lá não contam.
+        var motivos = MotivosParaRecusar(fonte with
+            {
+                ChavesEstrangeiras = Array.Empty<ChaveEstrangeiraDependente>(),
+                OutroIndiceDesabilitado = false,
+                TemDescricao = false
+            })
+            .Select(m => "no lado copiado, " + m)
+            .ToList();
+        if (fonte.TemDescricao)
+        {
+            motivos.Add("no lado copiado, tem descrição (propriedade estendida), que não seria copiada");
+        }
+
+        var atual = indicesDaTabelaNoAlvo.FirstOrDefault(i => MesmoNome(i, fonte));
+        if (atual is { EhRestricao: true })
+        {
+            motivos.Add("no lado alterado, já existe uma chave ou restrição com o mesmo nome");
+        }
+        else if (atual is not null)
+        {
+            motivos.AddRange(MotivosParaRecusar(atual).Select(m => "no lado alterado, " + m));
+        }
+
+        var outros = indicesDaTabelaNoAlvo.Where(i => !MesmoNome(i, fonte)).ToList();
+        if (fonte.EhClustered)
+        {
+            // Inclui o columnstore clustered ("CLUSTERED COLUMNSTORE").
+            if (outros.FirstOrDefault(i => i.Tipo.StartsWith("CLUSTERED", StringComparison.OrdinalIgnoreCase)) is { } clustered)
+            {
+                motivos.Add($"no lado alterado, a tabela já tem o índice clustered \"{clustered.Nome}\"");
+            }
+
+            if (atual is not { EhClustered: true } && outros.Any(i => i.Desabilitado))
+            {
+                motivos.Add("no lado alterado, criar o clustered religaria um índice desabilitado da tabela");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(fonte.Filegroup)
+            && !espacosDoAlvo.Contains(fonte.Filegroup, StringComparer.OrdinalIgnoreCase))
+        {
+            motivos.Add($"no lado alterado, não existe o filegroup ou esquema de partição \"{fonte.Filegroup}\"");
+        }
+
+        return motivos;
+    }
+
     public static string MontarExclusao(DefinicaoIndice def) => def.EhRestricao
         ? $"ALTER TABLE {Tabela(def)} DROP CONSTRAINT {Nome(def.Nome)};"
         : $"DROP INDEX {Nome(def.Nome)} ON {Tabela(def)};";
@@ -133,7 +256,7 @@ public static class ScriptIndice
 
     public static string MontarRecriacao(DefinicaoIndice def)
     {
-        var colunas = string.Join(", ", def.Colunas.Select(c => $"{Nome(c.Nome)} {(c.Descendente ? "DESC" : "ASC")}"));
+        var colunas = ColunasChave(def);
         var partes = new List<string>();
 
         if (def.EhRestricao)
@@ -144,29 +267,9 @@ public static class ScriptIndice
         else
         {
             partes.Add($"CREATE {(def.Unico ? "UNIQUE " : string.Empty)}{def.Tipo} INDEX {Nome(def.Nome)} ON {Tabela(def)} ({colunas})");
-            if (def.Incluidas.Count > 0)
-            {
-                partes.Add($"INCLUDE ({string.Join(", ", def.Incluidas.Select(Nome))})");
-            }
-            if (!string.IsNullOrWhiteSpace(def.Filtro))
-            {
-                partes.Add($"WHERE {def.Filtro}");
-            }
         }
 
-        var opcoes = new List<string>();
-        if (def.PadIndex) opcoes.Add("PAD_INDEX = ON");
-        if (def.FillFactor != 0) opcoes.Add($"FILLFACTOR = {def.FillFactor}");
-        if (def.IgnorarChaveDuplicada) opcoes.Add("IGNORE_DUP_KEY = ON");
-        if (def.SemRecalculoEstatistica) opcoes.Add("STATISTICS_NORECOMPUTE = ON");
-        if (!def.BloqueioDeLinha) opcoes.Add("ALLOW_ROW_LOCKS = OFF");
-        if (!def.BloqueioDePagina) opcoes.Add("ALLOW_PAGE_LOCKS = OFF");
-        if (def.OtimizarChaveSequencial) opcoes.Add("OPTIMIZE_FOR_SEQUENTIAL_KEY = ON");
-        if (def.Compressao?.ToUpperInvariant() is "ROW" or "PAGE") opcoes.Add($"DATA_COMPRESSION = {def.Compressao.ToUpperInvariant()}");
-        if (opcoes.Count > 0)
-        {
-            partes.Add($"WITH ({string.Join(", ", opcoes)})");
-        }
+        partes.AddRange(Complementos(def));
 
         if (!string.IsNullOrWhiteSpace(def.Filegroup))
         {
@@ -187,6 +290,39 @@ public static class ScriptIndice
             .Append(alterColumn)
             .Concat(definicoes.OrderByDescending(d => d.EhClustered).Select(MontarRecriacao));
         return string.Join("\n", comandos);
+    }
+
+    private static string ColunasChave(DefinicaoIndice def) =>
+        string.Join(", ", def.Colunas.Select(c => $"{Nome(c.Nome)} {(c.Descendente ? "DESC" : "ASC")}"));
+
+    // INCLUDE e WHERE (que restrição não tem) e o WITH.
+    private static IEnumerable<string> Complementos(DefinicaoIndice def)
+    {
+        if (!def.EhRestricao)
+        {
+            if (def.Incluidas.Count > 0)
+            {
+                yield return $"INCLUDE ({string.Join(", ", def.Incluidas.Select(Nome))})";
+            }
+            if (!string.IsNullOrWhiteSpace(def.Filtro))
+            {
+                yield return $"WHERE {def.Filtro}";
+            }
+        }
+
+        var opcoes = new List<string>();
+        if (def.PadIndex) opcoes.Add("PAD_INDEX = ON");
+        if (def.FillFactor != 0) opcoes.Add($"FILLFACTOR = {def.FillFactor}");
+        if (def.IgnorarChaveDuplicada) opcoes.Add("IGNORE_DUP_KEY = ON");
+        if (def.SemRecalculoEstatistica) opcoes.Add("STATISTICS_NORECOMPUTE = ON");
+        if (!def.BloqueioDeLinha) opcoes.Add("ALLOW_ROW_LOCKS = OFF");
+        if (!def.BloqueioDePagina) opcoes.Add("ALLOW_PAGE_LOCKS = OFF");
+        if (def.OtimizarChaveSequencial) opcoes.Add("OPTIMIZE_FOR_SEQUENTIAL_KEY = ON");
+        if (def.Compressao?.ToUpperInvariant() is "ROW" or "PAGE") opcoes.Add($"DATA_COMPRESSION = {def.Compressao.ToUpperInvariant()}");
+        if (opcoes.Count > 0)
+        {
+            yield return $"WITH ({string.Join(", ", opcoes)})";
+        }
     }
 
     private static string Nome(string nome) => $"[{IdentificadorSql.EscaparColchetes(nome)}]";
