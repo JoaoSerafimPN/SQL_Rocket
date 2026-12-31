@@ -1854,7 +1854,7 @@ public partial class Menu_Raiz : Form
                     "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            // Numa janela à parte: a pergunta em Produção não rola, e a lista pode ser longa.
+            // Numa janela à parte: a lista pode ser longa e esconder o resto da pergunta.
             if (naoAplicados.Length > 0)
             {
                 MessageBox.Show(this, naoAplicados, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -2323,7 +2323,7 @@ public partial class Menu_Raiz : Form
                     "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            // Numa janela à parte: a pergunta em Produção não rola, e a lista pode ser longa.
+            // Numa janela à parte: a lista pode ser longa e esconder o resto da pergunta.
             if (naoAplicados.Length > 0)
             {
                 MessageBox.Show(this, naoAplicados, "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);

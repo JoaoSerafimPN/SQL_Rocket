@@ -357,7 +357,7 @@ public static class ScriptColuna
         {
             if (colunas.Count > 0)
             {
-                // A pergunta em Produção não rola: só os primeiros nomes.
+                // A pergunta fora de Produção não rola: só os primeiros nomes.
                 var resto = colunas.Count > 5 ? $" e mais {colunas.Count - 5}" : string.Empty;
                 avisos.Add($"{texto}: {string.Join(", ", colunas.Take(5))}{resto}.");
             }

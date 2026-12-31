@@ -246,7 +246,8 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   nas que não pedem. As duas mostram o cabeçalho "Servidor: X" e "Banco: Y" (`ConfirmacaoBanco.Cabecalho`; sem a
   linha do banco quando não há banco), em todos os ambientes, e "Não" é o botão padrão. Fora de Produção, é o
   Sim/Não de sempre. Em Produção, o usuário digita o nome do banco, que tem de ser o mesmo da execução; Esc e X
-  não executam. `Perguntar` aceita um destaque: janela nativa (`TaskDialog`) com barra vermelha, usada ao dar
+  não executam. Nessa janela, a mensagem rola quando não cabe na tela, e a faixa, a caixa e os botões ficam
+  sempre à vista; os tamanhos seguem a escala do Windows. `Perguntar` aceita um destaque: janela nativa (`TaskDialog`) com barra vermelha, usada ao dar
   `sysadmin` ou `CONTROL SERVER` (texto de `Modulo_Admin.AvisoSysadmin`), inclusive quando a caixa já estava
   marcada e continua marcada.
   - Pedem o nome do banco em Produção (`Confirmar`): restore; shrink do log e do banco; exclusão em lote por data e
@@ -288,7 +289,7 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   - Dicas: depois de trocar de tela com o foco ainda na grade de resultado, a dica do teclado pode não abrir ao voltar. A do mouse abre.
   - Comparador de Índices: índice clustered não é aplicado em tabela que é particionada no lado alterado; é recusado, com o motivo.
   - Comparador de Índices: aplicar um clustered leva a compressão dele para a tabela inteira. A pergunta avisa quando isso tira ou muda a compressão, e cita até cinco tabelas de cada caso.
-  - Confirmação em Produção: a janela não rola. Com muitos itens e o Windows em 125% ou 150%, os botões podem ficar fora da tela. Esc cancela; aplique menos itens por vez.
+  - Confirmação fora de Produção: é a caixa de mensagem do Windows, que não rola. Uma pergunta muito longa (dezenas de avisos) pode passar da tela.
   - As faixas de partição não são comparadas.
   - Tabela que não existe no lado alterado, ou opção que a versão dele não conhece, é recusada pelo SQL Server, e a transação inteira volta.
   - No Comparador de Banco de dados, esquema que não existe no lado alterado, collation que a versão dele não conhece ou coluna presa a chave, índice ou `CHECK`: o SQL Server recusa, e a transação inteira volta. Opções da tabela (compressão, em memória, temporal) não são comparadas nem copiadas.
