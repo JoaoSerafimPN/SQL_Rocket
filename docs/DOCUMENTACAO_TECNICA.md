@@ -341,6 +341,39 @@ Fica em `FerramentasDBA.Classes/Consulta` e `FerramentasDBA.UI/Telas/Consulta`.
   sozinho depois de `CREATE`, `ALTER` ou `DROP`.
 - **`TelaConsulta`** é a única tela que o `Menu_Raiz` guarda e reaproveita, para o texto não se
   perder ao navegar.
+- **Lista de bancos:** não fica guardada na `TelaConsulta`. Cada aba busca a sua (`SessaoConsulta.ListarBancosAsync`),
+  com a conexão do login, e a recarrega: ao abrir o combo "Banco", ao abrir aba nova e depois de executar um script
+  que mexe em bancos (`AnalisadorBoasPraticas.MexeEmBancos`: `CREATE`, `DROP` ou `ALTER DATABASE`, e `RESTORE DATABASE`
+  ou `RESTORE LOG`). Depois de executar, todas as abas recarregam. Uma recarga por vez em cada aba; o pedido que chega
+  durante outro gera uma recarga a mais ao fim.
+- **Banco da aba que sumiu:** se o nome exato não estiver na lista (login sem `VIEW ANY DATABASE` não vê todos),
+  `SessaoConsulta.BancoSumiuAsync` tenta abrir o banco. Se o servidor responder 4060, a aba fica **sem banco**
+  (`FicarSemBancoAsync`): a faixa avisa, o combo e a árvore de objetos ficam vazios, e nada é executado até a pessoa
+  escolher outro banco. A aba nunca troca de banco sozinha. Se a transação da aba ainda estiver viva numa conexão
+  aberta, a aba não muda. Outro erro (rede, por exemplo) não muda nada.
+- **Sem banco** é um estado próprio da `SessaoConsulta` (`SemBanco`), e não um banco vazio: a conexão nunca usa o banco
+  padrão do login. `StringConexao` recusa com "Escolha um banco na lista. Nada foi executado.", e a tela recusa F5 e
+  "Plano estimado" antes de analisar o script. Ao escolher um banco, a aba sai do estado.
+- **Árvore de objetos** (`PainelObjetos`) acompanha toda troca de banco da aba, inclusive ficar sem banco.
+- **Falha na recarga:** a lista e o banco da aba não mudam, o rodapé avisa que a lista pode estar desatualizada e o erro
+  vai para o log (`%APPDATA%\SQL Rocket\logs`, via `PastaDados.RegistrarErro`). Cancelamento por fechar a aba não vai para o log.
+- **Banco informado no login apagado:** a lista é buscada pelo `master`, após os erros 4060 ou 4064.
+
+**Limites da lista de bancos e do estado "sem banco":**
+
+1. A recarga depois de executar olha só o texto do script. `DROP` dentro de `EXEC` ou de procedure e `sp_renamedb` não são
+   vistos; abrir o combo resolve.
+2. O programa pode impedir um `DROP DATABASE` (erro 3702), por manter conexões ociosas no banco por alguns minutos. Para
+   apagar um banco aberto no editor, use `SET SINGLE_USER WITH ROLLBACK IMMEDIATE` antes.
+3. Ao renomear o banco da própria aba, ela fica sem banco e perde as tabelas `#temporárias`.
+4. Se a recarga chegar enquanto uma aba executa, o banco dela não é conferido naquele momento. Ela só avisa na recarga
+   seguinte (abrir o combo, por exemplo). Até lá, o F5 dá erro de conexão e não roda em outro banco.
+5. Banco que o login não vê na lista e que não abre (erro 4060) é tratado como perdido. Para voltar a ele, abra outra conexão.
+6. Em servidor que diferencia maiúsculas, bancos cujos nomes só diferem em maiúsculas são confundidos na seleção.
+7. Se o banco apagado for o informado no login, o editor continua funcionando pelo `master`, mas as outras telas não
+   conectam. Entre de novo com outro banco.
+8. Em Usuários e permissões, cada aba tem a própria lista: a conferência só acontece ao atualizar aquela aba.
+9. As listas das outras telas só são refeitas ao sair e voltar à tela (item 1.5 do `ROADMAP.md`).
 
 **Limites para a documentação** (copiados do plano `docs/planos/item-1.2.md`, seção 8, com as
 correções R7, R8 e R10):

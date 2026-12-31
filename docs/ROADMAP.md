@@ -29,9 +29,14 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   o manual; gerar o instalador e publicar em Releases no GitHub.
   - *Conferir antes de gerar o instalador (testes do editor que ainda não foram feitos):* tabela
     `#temporária` entre execuções; limite de 1.000 linhas; "Somente leitura"; plano estimado e plano
-    real; fechar com transação aberta; Azure SQL.
+    real; fechar com transação aberta; Azure SQL; lista de bancos (passos 14 a 16).
 - [ ] **1.4 Comparador: ambiente do servidor de destino.** Marcar também o ambiente do servidor de
   destino no Comparador e pedir o nome do banco antes de aplicar em Produção.
+- [ ] **1.5 Listas de bancos das outras telas.** Recarregar a lista ao abrir o combo e não escolher outro
+  banco sozinho quando o selecionado sumir. Hoje, sair da tela e voltar já atualiza a lista.
+  - Telas: Backup > Full; Índice (Fragmentação, Nunca utilizados, Sugeridos e Mais utilizados); Desempenho
+    > Top 25; Manutenção > Limpeza de Arquivos; Comparador (Índices, Banco de dados); Collation; Usuários
+    (abas de usuários e de permissões).
 
 ## Etapa 2 — Editor de consultas, segunda parte
 
@@ -104,3 +109,10 @@ Num servidor de **homologação**, com uma tabela de teste:
 12. Autocompletar: `SELECT * FROM ` + duas letras de uma tabela sugere a tabela; `apelido.` lista as
     colunas; uma tabela recém-criada aparece sem reabrir a aba.
 13. Conectado ao Azure SQL: trocar de banco pela lista.
+14. Criar um banco e abrir a lista "Banco": ele aparece. Apagar o banco e abrir a lista: ele some. Tudo sem
+    reiniciar, também em aba nova.
+15. Com uma aba no banco de teste, apagar esse banco por outra aba (`SET SINGLE_USER WITH ROLLBACK IMMEDIATE`
+    antes): a primeira avisa, fica sem banco e não executa nada até escolher outro. Repetir com duas abas no
+    mesmo banco: as duas avisam.
+16. Em Usuários e permissões, escolher um banco de teste, apagá-lo e atualizar: a tela avisa, fica sem banco e
+    não cria usuário nem aplica permissões até escolher outro.
