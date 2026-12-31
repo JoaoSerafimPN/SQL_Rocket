@@ -2720,7 +2720,9 @@ public partial class Menu_Raiz : Form
         radPkSomente.CheckedChanged += (_, _) => AplicarFiltros();
         radPkNao.CheckedChanged += (_, _) => AplicarFiltros();
         cmbTabela.TextChanged += (_, _) => AplicarFiltros();
+        cmbTabela.SelectedIndexChanged += (_, _) => AplicarFiltros();
         cmbIndiceFiltro.TextChanged += (_, _) => AplicarFiltros();
+        cmbIndiceFiltro.SelectedIndexChanged += (_, _) => AplicarFiltros();
 
         // A lista de "Nome da Tabela" é atualizada quando o banco muda (ao
         // sair do campo ou ao escolher um item da lista) — e a de "Nome do
@@ -6088,14 +6090,18 @@ public partial class Menu_Raiz : Form
             _combo = combo;
             _servidor = servidor;
             _bancoNaTela = combo.Text.Trim();
-            combo.TextChanged += (_, _) =>
+            // Os dois eventos: digitar só dispara o primeiro. A comparação evita limpar duas vezes.
+            combo.TextChanged += (_, _) => ConferirBanco();
+            combo.SelectedIndexChanged += (_, _) => ConferirBanco();
+
+            void ConferirBanco()
             {
                 if (combo.Text.Trim() != _bancoNaTela)
                 {
                     _bancoNaTela = combo.Text.Trim();
                     Descartar();
                 }
-            };
+            }
         }
 
         /// <summary>A tela limpa as grades e desliga os botões aqui.</summary>
@@ -8778,8 +8784,9 @@ public partial class Menu_Raiz : Form
 
         btnCarregarTudo.Click += (_, _) => _ = CarregarTudoAsync();
         cmbTabelaSelecionada.SelectedIndexChanged += (_, _) => _ = AtualizarTabelaSelecionadaAsync();
-        // Digitado ou escolhido na lista: os dois mudam o texto.
+        // Digitado ou escolhido na lista. ConferirBanco ignora o mesmo banco, então não limpa duas vezes.
         cmbBanco.TextChanged += (_, _) => ConferirBanco();
+        cmbBanco.SelectedIndexChanged += (_, _) => ConferirBanco();
         AtualizarBotoes();
 
         // Caminho das seis ações: confere, pergunta, confere de novo e executa no banco carregado.
