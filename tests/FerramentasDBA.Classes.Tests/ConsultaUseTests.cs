@@ -12,7 +12,7 @@ public class ConsultaUseTests
     [InlineData(911, "IF 1 = 1\nUSE Vendsa")]
     public void UseFalhou_ParaOScript(int erro, string lote)
     {
-        Assert.True(SessaoConsulta.UseFalhou(erro, lote));
+        Assert.True(SessaoConsulta.UseFalhou(erro, lote, "master"));
     }
 
     [Theory]
@@ -22,7 +22,38 @@ public class ConsultaUseTests
     [InlineData(911, "SELECT 'USE Vendas' -- USE Vendas")]
     public void UseFalhou_OutroErroOuSemUse_NaoPara(int erro, string lote)
     {
-        Assert.False(SessaoConsulta.UseFalhou(erro, lote));
+        Assert.False(SessaoConsulta.UseFalhou(erro, lote, "Vendas"));
+    }
+
+    [Theory]
+    [InlineData(942, "USE Vendas")]
+    [InlineData(927, "USE Vendas")]
+    [InlineData(102, "USE Vendas\nSELECT * FROM")]
+    [InlineData(924, "USE [Vendas 2]")]
+    [InlineData(976, "USE A; USE Vendas")]
+    public void UseFalhou_QualquerErroSemTrocaDeBanco_Para(int erro, string lote)
+    {
+        Assert.True(SessaoConsulta.UseFalhou(erro, lote, "Teste"));
+    }
+
+    [Theory]
+    [InlineData("USE Vendas; SELECT Id FROM dbo.NaoExiste", "Vendas")]
+    [InlineData("use [vendas]; SELECT Id FROM dbo.NaoExiste", "Vendas")]
+    [InlineData("USE \"VENDAS\"; SELECT Id FROM dbo.NaoExiste", "Vendas")]
+    [InlineData("USE [a]]b]; SELECT Id FROM dbo.NaoExiste", "a]b")]
+    [InlineData("USE A; USE B; SELECT Id FROM dbo.NaoExiste", "B")]
+    [InlineData("SELECT Id FROM dbo.NaoExiste OPTION (USE HINT('DISABLE_OPTIMIZER_ROWGOAL'))", "Teste")]
+    [InlineData("SELECT Id FROM dbo.NaoExiste OPTION (USE PLAN N'x')", "Teste")]
+    [InlineData("SELECT Id FROM dbo.NaoExiste", "Teste")]
+    public void UseFalhou_BancoTrocadoOuSemUse_Segue(string lote, string bancoAtual)
+    {
+        Assert.False(SessaoConsulta.UseFalhou(208, lote, bancoAtual));
+    }
+
+    [Fact]
+    public void UseFalhou_UseHintComErro911_NaoPara()
+    {
+        Assert.False(SessaoConsulta.UseFalhou(911, "BACKUP DATABASE X TO DISK = 'x' OPTION (USE HINT('a'))", "Teste"));
     }
 
     // Roda o script sem servidor: o lote que contém "Errado" devolve o erro.
@@ -33,7 +64,7 @@ public class ConsultaUseTests
         {
             executados.Add(lote.Texto.Trim());
             return lote.Texto.Contains("Errado") ? new[] { erro } : Array.Empty<int>();
-        });
+        }, () => "Teste");
         return (parou, executados);
     }
 
@@ -41,6 +72,7 @@ public class ConsultaUseTests
     [InlineData(911)]
     [InlineData(916)]
     [InlineData(40508)]
+    [InlineData(942)]
     public void PercorrerLotes_UseFalho_NaoRodaOsSeguintes(int erro)
     {
         var (parou, executados) = Rodar("SELECT 1\nGO\nUSE Errado\nGO\nDELETE FROM dbo.T\nGO\nTRUNCATE TABLE dbo.T", erro);

@@ -275,12 +275,28 @@ public sealed class SessaoConsulta : IAsyncDisposable
     }
 
     /// <summary>
-    /// O erro mostra que um USE do lote não trocou o banco: 911 (não existe),
-    /// 916 (sem acesso) ou 40508 (Azure SQL não troca de banco com USE). Os
-    /// mesmos números sem USE no lote (ex.: BACKUP de banco inexistente) não contam.
+    /// O erro mostra que o USE do lote pode não ter trocado o banco: 911 (não
+    /// existe), 916 (sem acesso), 40508 (Azure SQL não troca de banco com USE)
+    /// ou qualquer outro erro com a conexão fora do banco do último USE (banco
+    /// fora do ar, em restauração, erro de sintaxe no lote). Erro em lote sem
+    /// USE não conta, e USE HINT e USE PLAN são dicas de consulta, não troca.
     /// </summary>
-    public static bool UseFalhou(int numeroErro, string lote) =>
-        numeroErro is 911 or 916 or 40508 && LeitorTSql.LerTokens(lote).Any(t => t.Eh("USE"));
+    public static bool UseFalhou(int numeroErro, string lote, string bancoAtual)
+    {
+        var tokens = LeitorTSql.LerTokens(lote).Where(t => t.Tipo != TipoTokenSql.Comentario).ToList();
+        string? destino = null;
+        for (var i = 0; i < tokens.Count - 1; i++)
+        {
+            if (tokens[i].Eh("USE") && !tokens[i + 1].Eh("PLAN") &&
+                !(tokens[i + 1].Eh("HINT") && i + 2 < tokens.Count && tokens[i + 2].Eh("(")))
+            {
+                destino = AnalisadorBoasPraticas.NomeDeBanco(tokens[i + 1]) ?? string.Empty;
+            }
+        }
+
+        return destino is not null &&
+            (numeroErro is 911 or 916 or 40508 || !destino.Equals(bancoAtual, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
     /// Roda os lotes em ordem, cada um tantas vezes quanto o "GO n" pedir.
@@ -288,7 +304,7 @@ public sealed class SessaoConsulta : IAsyncDisposable
     /// ou null para parar. Quando um USE falha, nada mais roda, para nenhum
     /// comando cair no banco errado; devolve o número do erro nesse caso.
     /// </summary>
-    public static int? PercorrerLotes(IReadOnlyList<LoteSql> lotes, Func<LoteSql, IReadOnlyList<int>?> executar)
+    public static int? PercorrerLotes(IReadOnlyList<LoteSql> lotes, Func<LoteSql, IReadOnlyList<int>?> executar, Func<string> bancoAtual)
     {
         foreach (var lote in lotes)
         {
@@ -301,7 +317,7 @@ public sealed class SessaoConsulta : IAsyncDisposable
 
                 foreach (var numero in erros)
                 {
-                    if (UseFalhou(numero, lote.Texto))
+                    if (UseFalhou(numero, lote.Texto, bancoAtual()))
                     {
                         return numero;
                     }
@@ -324,7 +340,12 @@ public sealed class SessaoConsulta : IAsyncDisposable
             // chegam por aqui, e o lote segue como no SSMS.
             foreach (SqlError erro in e.Errors)
             {
-                errosDoLote.Add(erro.Number);
+                // Nível até 10 é aviso ou PRINT, não erro.
+                if (erro.Class > 10)
+                {
+                    errosDoLote.Add(erro.Number);
+                }
+
                 AdicionarMensagem(resultado, erro, linhaDoLote);
             }
         }
@@ -389,15 +410,15 @@ public sealed class SessaoConsulta : IAsyncDisposable
                 }
 
                 return errosDoLote;
-            });
+            }, () => conexao.Database);
 
             if (useFalho is { } numero)
             {
                 resultado.Mensagens.Add(new MensagemConsultaDto
                 {
                     EhErro = true,
-                    Texto = $"Script interrompido: o USE falhou (erro {numero}) e o banco não foi trocado. " +
-                            "Os lotes seguintes não foram executados. O que rodou antes não foi desfeito: " +
+                    Texto = $"Script interrompido: houve erro ({numero}) no lote do USE, e a conexão continua no " +
+                            $"banco {conexao.Database}. Os lotes seguintes não foram executados. O que rodou antes não foi desfeito: " +
                             "se houver transação aberta, confira e escolha Confirmar ou Desfazer."
                 });
             }

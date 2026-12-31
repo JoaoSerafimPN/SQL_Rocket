@@ -404,7 +404,7 @@ Segurança: nenhum T-SQL novo, nenhum valor concatenado, nenhuma senha ou chave 
 
 Obrigatórias, uma por vez, nesta ordem:
 
-- [ ] **R7. `[sonnet]` Parar quando o lote do `USE` dá erro e o banco não foi trocado** (P1 e P4)
+- [x] **R7. `[sonnet]` Parar quando o lote do `USE` dá erro e o banco não foi trocado** (P1 e P4)
   - Depois de cada lote com `USE`, parar se houve 911, 916 ou 40508 (como hoje) **ou** se houve qualquer erro e o banco da
     conexão (`SqlConnection.Database`) não é o do último `USE` do lote, sem diferenciar maiúsculas. Não listar mais números.
   - Contar só erros de nível acima de 10: avisos e `PRINT` chegam pelo mesmo evento. Ignorar `USE HINT` e `USE PLAN`. Tirar

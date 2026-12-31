@@ -558,7 +558,7 @@ public static class AnalisadorBoasPraticas
         partes.Count - partesAMais >= 3 ? NomeDeBanco(partes[^(3 + partesAMais)]) : null;
 
     // Nome sem colchetes nem aspas. Variável ou número não dizem qual é o banco.
-    private static string? NomeDeBanco(TokenSql token)
+    internal static string? NomeDeBanco(TokenSql token)
     {
         var valor = token.Valor;
         if (valor is null)
