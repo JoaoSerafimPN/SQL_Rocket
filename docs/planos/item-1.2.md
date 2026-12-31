@@ -117,7 +117,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Dependência: 1.
   - Aceite: não conecta sem ambiente; a conexão salva traz o ambiente de volta; editar o servidor limpa a escolha.
 
-- [ ] **3. `[sonnet]` Diálogo `ConfirmacaoDestrutiva`**
+- [x] **3. `[sonnet]` Diálogo `ConfirmacaoDestrutiva`**
   - Classe estática com `Confirmar(IWin32Window? dono, ConnectionSettings? conexao, string? banco, string mensagem, string titulo)`.
     Fora de Produção: `MessageBox` Sim/Não, ícone de aviso, "Não" como padrão.
   - Em Produção: sem banco, avisar "Escolha o banco de dados" e devolver falso. Com banco, janela própria com faixa
