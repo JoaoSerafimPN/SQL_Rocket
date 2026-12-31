@@ -140,10 +140,36 @@ public static class AnalisadorBoasPraticas
 
     private static (List<Comando> Comandos, HashSet<string> Ctes) LerComandos(string script)
     {
-        var tokens = LeitorTSql.LerTokens(script).Where(t => t.Tipo != TipoTokenSql.Comentario).ToList();
         var comandos = new List<Comando>();
         var ctes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        // Um lote por vez, como na execução: um "(" ou CASE sem fim num lote não
+        // esconde os seguintes, que rodam mesmo com o erro dele.
+        List<LoteSql> lotes;
+        try
+        {
+            lotes = LeitorTSql.SepararLotes(script);
+        }
+        catch (InvalidOperationException)
+        {
+            // "GO n" acima do limite: a execução recusa o script e mostra o motivo.
+            lotes = new List<LoteSql> { new(script, 1, 1) };
+        }
+
+        foreach (var lote in lotes)
+        {
+            var tokens = LeitorTSql.LerTokens(lote.Texto)
+                .Where(t => t.Tipo != TipoTokenSql.Comentario)
+                .Select(t => t with { Linha = t.Linha + lote.LinhaInicial - 1 })
+                .ToList();
+            LerLote(tokens, comandos, ctes);
+        }
+
+        return (comandos, ctes);
+    }
+
+    private static void LerLote(List<TokenSql> tokens, List<Comando> comandos, HashSet<string> ctes)
+    {
         // Cada "(" empilha o comando em que ele apareceu e o nível dentro dele.
         var pilha = new Stack<(Comando Comando, int Nivel, int Cases)>();
         var atual = new Comando();
@@ -235,13 +261,17 @@ public static class AnalisadorBoasPraticas
 
             atual.Itens.Add((token, nivel));
         }
-
-        return (comandos, ctes);
     }
 
     private static bool IniciaComando(TokenSql token, TokenSql anterior, TokenSql proximo, Comando atual)
     {
         if (token.Tipo != TipoTokenSql.Palavra || anterior.Eh("."))
+        {
+            return false;
+        }
+
+        // O GRANT de "WITH GRANT OPTION" não é outro comando.
+        if (token.Eh("GRANT") && anterior.Eh("WITH"))
         {
             return false;
         }
@@ -253,8 +283,8 @@ public static class AnalisadorBoasPraticas
             case "MERGE":
                 return false;
 
-            // GRANT SELECT, INSERT ON ...
-            case "GRANT" or "DENY" or "REVOKE" when !atual.Tem("ON"):
+            // GRANT SELECT, INSERT ON ...: até o ON, TO ou FROM é a lista de permissões.
+            case "GRANT" or "DENY" or "REVOKE" when !atual.Tem("ON") && !atual.Tem("TO") && !atual.Tem("FROM"):
                 return false;
 
             // Até o AS, "INSERT, UPDATE" num CREATE TRIGGER (e "EXECUTE AS")
@@ -273,7 +303,10 @@ public static class AnalisadorBoasPraticas
         if (token.EhUmaDe("UPDATE", "DELETE"))
         {
             // "ON DELETE CASCADE", "FOR UPDATE" e a função UPDATE(coluna) de trigger.
-            return !anterior.EhUmaDe("ON", "FOR") && !proximo.Eh("(");
+            // Depois de ON só é regra de chave estrangeira com CASCADE, NO ou SET:
+            // em "SET NOCOUNT ON" + DELETE, o DELETE é um comando.
+            var regraDeChave = anterior.Eh("ON") && proximo.EhUmaDe("CASCADE", "NO", "SET");
+            return !regraDeChave && !anterior.Eh("FOR") && !proximo.Eh("(");
         }
 
         if (token.EhUmaDe("EXEC", "EXECUTE"))

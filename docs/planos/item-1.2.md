@@ -296,7 +296,7 @@ registrado como limite na documentação.
 
 Obrigatórias. As quatro mexem no mesmo arquivo: uma por vez, nesta ordem.
 
-- [ ] **R1. `[sonnet]` Não perder comando crítico depois de `ON`, `GRANT` e `GO`** (G1)
+- [x] **R1. `[sonnet]` Não perder comando crítico depois de `ON`, `GRANT` e `GO`** (G1)
   - `ON DELETE`/`ON UPDATE` só é regra de chave estrangeira quando a palavra seguinte é `CASCADE`, `NO` ou `SET`.
   - `GRANT`, `DENY` e `REVOKE` deixam de engolir comandos ao encontrar `ON`, `TO` ou `FROM`; o `GRANT` de `WITH GRANT OPTION` não
     inicia comando.

@@ -39,6 +39,35 @@ public class ConsultaBoasPraticasTests
     }
 
     [Theory]
+    [InlineData("SET NOCOUNT ON\nDELETE FROM dbo.Pedido", 2)]
+    [InlineData("SET NOCOUNT ON\nUPDATE dbo.Pedido SET V = 0", 2)]
+    [InlineData("GRANT VIEW SERVER STATE TO app\nDELETE FROM dbo.Pedido", 2)]
+    [InlineData("REVOKE CONNECT FROM app\nDELETE FROM dbo.Pedido", 2)]
+    [InlineData("GRANT SELECT ON dbo.P TO app WITH GRANT OPTION\n\nDELETE FROM dbo.Pedido", 3)]
+    [InlineData("SELECT (1\nGO\nDELETE FROM dbo.Pedido", 3)]
+    [InlineData("SELECT CASE WHEN 1 = 1\nGO\n\nDELETE FROM dbo.Pedido", 4)]
+    public void Critico_NaoSePerdeDepoisDeOnGrantOuGo(string sql, int linha)
+    {
+        var aviso = Assert.Single(AnalisadorBoasPraticas.Analisar(sql), a => a.Severidade == SeveridadeBoaPratica.Critico);
+        Assert.Equal(linha, aviso.Linha);
+    }
+
+    [Fact]
+    public void ListarComandosDeEscrita_VeODeleteDepoisDeSetNocountOn()
+    {
+        Assert.Equal(new[] { "DELETE (linha 2)" },
+            AnalisadorBoasPraticas.ListarComandosDeEscrita("SET NOCOUNT ON\nDELETE FROM dbo.Pedido"));
+    }
+
+    [Fact]
+    public void Analisar_GoAcimaDoLimite_NaoLanca()
+    {
+        Assert.True(TemCritico("DELETE FROM dbo.Pedido\nGO 999999"));
+    }
+
+    [Theory]
+    [InlineData("CREATE TABLE dbo.F (P int REFERENCES dbo.P (Id) ON DELETE SET NULL ON UPDATE NO ACTION)")]
+    [InlineData("REVOKE GRANT OPTION FOR SELECT ON dbo.P FROM app CASCADE")]
     [InlineData("DELETE FROM dbo.Pedido WHERE Id = 1")]
     [InlineData("DELETE TOP (100) FROM dbo.Pedido WHERE Data < '20200101'")]
     [InlineData("UPDATE p SET Valor = 0 FROM dbo.Pedido AS p WHERE p.Id = 1")]
