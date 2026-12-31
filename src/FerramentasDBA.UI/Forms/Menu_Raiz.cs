@@ -9,6 +9,7 @@ using FerramentasDBA.Classes.Models;
 using FerramentasDBA.Classes.Modulos;
 using FerramentasDBA.UI.Assets;
 using FerramentasDBA.UI.Controls;
+using FerramentasDBA.UI.Telas.Comparador;
 using FerramentasDBA.UI.Telas.Consulta;
 using Microsoft.Data.SqlClient;
 
@@ -1568,23 +1569,7 @@ public partial class Menu_Raiz : Form
         pnlMesmaInstancia.Controls.Add(lblBancoDestinoMesma);
         pnlMesmaInstancia.Controls.Add(cmbBancoDestinoMesma);
 
-        var pnlOutroLocal = new Panel { Location = new Point(0, 66), Size = new Size(620, 100), Visible = false };
-        var lblServidorDestino = new Label { Text = "Servidor", AutoSize = true, Location = new Point(0, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
-        var txtServidorDestino = new TextBox { Location = new Point(0, 22), Size = new Size(200, 26), PlaceholderText = @"Ex.: SERVIDOR\INSTANCIA" };
-        var lblBancoDestinoOutro = new Label { Text = "Banco de Dados", AutoSize = true, Location = new Point(220, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
-        var txtBancoDestino = new TextBox { Location = new Point(220, 22), Size = new Size(180, 26) };
-        var lblUsuarioDestino = new Label { Text = "Usuário", AutoSize = true, Location = new Point(0, 56), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
-        var txtUsuarioDestino = new TextBox { Location = new Point(0, 78), Size = new Size(180, 26) };
-        var lblSenhaDestino = new Label { Text = "Senha", AutoSize = true, Location = new Point(200, 56), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
-        var txtSenhaDestino = new TextBox { Location = new Point(200, 78), Size = new Size(180, 26), UseSystemPasswordChar = true };
-        pnlOutroLocal.Controls.Add(lblServidorDestino);
-        pnlOutroLocal.Controls.Add(txtServidorDestino);
-        pnlOutroLocal.Controls.Add(lblBancoDestinoOutro);
-        pnlOutroLocal.Controls.Add(txtBancoDestino);
-        pnlOutroLocal.Controls.Add(lblUsuarioDestino);
-        pnlOutroLocal.Controls.Add(txtUsuarioDestino);
-        pnlOutroLocal.Controls.Add(lblSenhaDestino);
-        pnlOutroLocal.Controls.Add(txtSenhaDestino);
+        var painelOutro = new PainelOutroServidor { Location = new Point(0, 66), Visible = false };
 
         var btnComparar = CriarBotaoAcao("Comparar");
         btnComparar.Location = new Point(0, 176);
@@ -1595,7 +1580,7 @@ public partial class Menu_Raiz : Form
         pnlTopo.Controls.Add(radioMesmaInstancia);
         pnlTopo.Controls.Add(radioOutroLocal);
         pnlTopo.Controls.Add(pnlMesmaInstancia);
-        pnlTopo.Controls.Add(pnlOutroLocal);
+        pnlTopo.Controls.Add(painelOutro);
         pnlTopo.Controls.Add(btnComparar);
 
         var (pnlResumo, lblResumoTotal, lblResumoIguais, lblResumoDiferentes, lblResumoAusentes) = CriarPainelResumoComparacao();
@@ -1604,8 +1589,10 @@ public partial class Menu_Raiz : Form
         void AtualizarVisibilidadeDestino()
         {
             pnlMesmaInstancia.Visible = radioMesmaInstancia.Checked;
-            pnlOutroLocal.Visible = radioOutroLocal.Checked;
+            painelOutro.Visible = radioOutroLocal.Checked;
+            AjustarTopoComparador(pnlTopo, btnComparar, radioOutroLocal.Checked ? painelOutro : null);
         }
+        painelOutro.SizeChanged += (_, _) => AtualizarVisibilidadeDestino();
         radioMesmaInstancia.CheckedChanged += (_, _) => AtualizarVisibilidadeDestino();
         radioOutroLocal.CheckedChanged += (_, _) => AtualizarVisibilidadeDestino();
         AtualizarVisibilidadeDestino();
@@ -1683,7 +1670,7 @@ public partial class Menu_Raiz : Form
 
         async Task ExecutarComparacaoAsync(string bancoOrigem, Conectar_SQL conexaoDestino, string bancoDestino)
         {
-            btnComparar.Enabled = false;
+            pnlTopo.Enabled = false;
             SetBotoesAplicar(false);
             Cursor = Cursors.WaitCursor;
             lblStatus.Text = "Comparando...";
@@ -1714,7 +1701,7 @@ public partial class Menu_Raiz : Form
             finally
             {
                 Cursor = Cursors.Default;
-                btnComparar.Enabled = true;
+                pnlTopo.Enabled = true;
             }
         }
 
@@ -1746,41 +1733,12 @@ public partial class Menu_Raiz : Form
             }
             else
             {
-                var servidor = txtServidorDestino.Text.Trim();
-                var banco = txtBancoDestino.Text.Trim();
-                var usuario = txtUsuarioDestino.Text.Trim();
-                if (string.IsNullOrWhiteSpace(servidor) || string.IsNullOrWhiteSpace(banco) || string.IsNullOrWhiteSpace(usuario))
+                if (painelOutro.MontarConexao(out var bancoExterno) is not { } conexaoExterna)
                 {
-                    MessageBox.Show(this, "Preencha servidor, banco de dados e usuário do outro local.", "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-
-                var conexaoExterna = new Conectar_SQL();
-                try
-                {
-                    conexaoExterna.ConfigurarConexao(new ConnectionSettings
-                    {
-                        ServerName = servidor,
-                        InitialDatabase = banco,
-                        TipoAutenticacao = TipoAutenticacao.SqlServerAuthentication,
-                        UsuarioLogin = usuario,
-                        Senha = txtSenhaDestino.Text,
-                        // Certificado deve ser validado por padrão: aceitar
-                        // qualquer certificado do servidor de destino abre a
-                        // conexão para interceptação (man-in-the-middle).
-                        // Instâncias com certificado autoassinado vão precisar
-                        // de uma opção explícita na tela (item separado).
-                        ConfiarCertificadoServidor = false
-                    });
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-
                 conexaoDestino = conexaoExterna;
-                bancoDestino = banco;
+                bancoDestino = bancoExterno;
             }
 
             await ExecutarComparacaoAsync(bancoOrigem, conexaoDestino, bancoDestino);
@@ -1826,11 +1784,11 @@ public partial class Menu_Raiz : Form
             void Religar()
             {
                 Cursor = Cursors.Default;
-                btnComparar.Enabled = true;
+                pnlTopo.Enabled = true;
                 SetBotoesAplicar(true);
             }
 
-            btnComparar.Enabled = false;
+            pnlTopo.Enabled = false;
             SetBotoesAplicar(false);
             Cursor = Cursors.WaitCursor;
             AplicacaoComparadorDto plano;
@@ -1910,6 +1868,27 @@ public partial class Menu_Raiz : Form
             }
             cmbBancoDestinoMesma.SelectedIndex = cmbBancoDestinoMesma.Items.Count > 1 ? 1 : (cmbBancoDestinoMesma.Items.Count > 0 ? 0 : -1);
         }
+
+        // O que está na grade vale para a seleção comparada: mudou, compare de novo.
+        void SelecaoMudou()
+        {
+            if (resultadoAtual is null)
+            {
+                return;
+            }
+
+            resultadoAtual = null;
+            grid.DataSource = null;
+            SetBotoesAplicar(false);
+            LimparResumoComparacao(lblResumoTotal, lblResumoIguais, lblResumoDiferentes, lblResumoAusentes);
+            painelOutro.MostrarAviso(null);
+            lblStatus.Text = "A seleção mudou. Compare de novo.";
+        }
+        painelOutro.Mudou += (_, _) => SelecaoMudou();
+        radioMesmaInstancia.CheckedChanged += (_, _) => SelecaoMudou();
+        radioOutroLocal.CheckedChanged += (_, _) => SelecaoMudou();
+        cmbBancoOrigem.SelectedIndexChanged += (_, _) => SelecaoMudou();
+        cmbBancoDestinoMesma.SelectedIndexChanged += (_, _) => SelecaoMudou();
 
         btnComparar.Click += (_, _) => _ = CompararCliqueAsync();
         btnAplicarSelOD.Click += (_, _) => _ = AplicarAsync(origemParaDestino: true, apenasSelecionado: true);
@@ -2030,23 +2009,7 @@ public partial class Menu_Raiz : Form
         pnlMesmaInstancia.Controls.Add(lblBancoDestinoMesma);
         pnlMesmaInstancia.Controls.Add(cmbBancoDestinoMesma);
 
-        var pnlOutroLocal = new Panel { Location = new Point(0, 66), Size = new Size(620, 100), Visible = false };
-        var lblServidorDestino = new Label { Text = "Servidor", AutoSize = true, Location = new Point(0, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
-        var txtServidorDestino = new TextBox { Location = new Point(0, 22), Size = new Size(200, 26), PlaceholderText = @"Ex.: SERVIDOR\INSTANCIA" };
-        var lblBancoDestinoOutro = new Label { Text = "Banco de Dados", AutoSize = true, Location = new Point(220, 0), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
-        var txtBancoDestino = new TextBox { Location = new Point(220, 22), Size = new Size(180, 26) };
-        var lblUsuarioDestino = new Label { Text = "Usuário", AutoSize = true, Location = new Point(0, 56), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
-        var txtUsuarioDestino = new TextBox { Location = new Point(0, 78), Size = new Size(180, 26) };
-        var lblSenhaDestino = new Label { Text = "Senha", AutoSize = true, Location = new Point(200, 56), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
-        var txtSenhaDestino = new TextBox { Location = new Point(200, 78), Size = new Size(180, 26), UseSystemPasswordChar = true };
-        pnlOutroLocal.Controls.Add(lblServidorDestino);
-        pnlOutroLocal.Controls.Add(txtServidorDestino);
-        pnlOutroLocal.Controls.Add(lblBancoDestinoOutro);
-        pnlOutroLocal.Controls.Add(txtBancoDestino);
-        pnlOutroLocal.Controls.Add(lblUsuarioDestino);
-        pnlOutroLocal.Controls.Add(txtUsuarioDestino);
-        pnlOutroLocal.Controls.Add(lblSenhaDestino);
-        pnlOutroLocal.Controls.Add(txtSenhaDestino);
+        var painelOutro = new PainelOutroServidor { Location = new Point(0, 66), Visible = false };
 
         var btnComparar = CriarBotaoAcao("Comparar");
         btnComparar.Location = new Point(0, 176);
@@ -2057,7 +2020,7 @@ public partial class Menu_Raiz : Form
         pnlTopo.Controls.Add(radioMesmaInstancia);
         pnlTopo.Controls.Add(radioOutroLocal);
         pnlTopo.Controls.Add(pnlMesmaInstancia);
-        pnlTopo.Controls.Add(pnlOutroLocal);
+        pnlTopo.Controls.Add(painelOutro);
         pnlTopo.Controls.Add(btnComparar);
 
         var (pnlResumo, lblResumoTotal, lblResumoIguais, lblResumoDiferentes, lblResumoAusentes) = CriarPainelResumoComparacao();
@@ -2066,8 +2029,10 @@ public partial class Menu_Raiz : Form
         void AtualizarVisibilidadeDestino()
         {
             pnlMesmaInstancia.Visible = radioMesmaInstancia.Checked;
-            pnlOutroLocal.Visible = radioOutroLocal.Checked;
+            painelOutro.Visible = radioOutroLocal.Checked;
+            AjustarTopoComparador(pnlTopo, btnComparar, radioOutroLocal.Checked ? painelOutro : null);
         }
+        painelOutro.SizeChanged += (_, _) => AtualizarVisibilidadeDestino();
         radioMesmaInstancia.CheckedChanged += (_, _) => AtualizarVisibilidadeDestino();
         radioOutroLocal.CheckedChanged += (_, _) => AtualizarVisibilidadeDestino();
         AtualizarVisibilidadeDestino();
@@ -2145,7 +2110,7 @@ public partial class Menu_Raiz : Form
 
         async Task ExecutarComparacaoAsync(string bancoOrigem, Conectar_SQL conexaoDestino, string bancoDestino)
         {
-            btnComparar.Enabled = false;
+            pnlTopo.Enabled = false;
             SetBotoesAplicar(false);
             Cursor = Cursors.WaitCursor;
             lblStatus.Text = "Comparando...";
@@ -2178,7 +2143,7 @@ public partial class Menu_Raiz : Form
             finally
             {
                 Cursor = Cursors.Default;
-                btnComparar.Enabled = true;
+                pnlTopo.Enabled = true;
             }
         }
 
@@ -2210,41 +2175,12 @@ public partial class Menu_Raiz : Form
             }
             else
             {
-                var servidor = txtServidorDestino.Text.Trim();
-                var banco = txtBancoDestino.Text.Trim();
-                var usuario = txtUsuarioDestino.Text.Trim();
-                if (string.IsNullOrWhiteSpace(servidor) || string.IsNullOrWhiteSpace(banco) || string.IsNullOrWhiteSpace(usuario))
+                if (painelOutro.MontarConexao(out var bancoExterno) is not { } conexaoExterna)
                 {
-                    MessageBox.Show(this, "Preencha servidor, banco de dados e usuário do outro local.", "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-
-                var conexaoExterna = new Conectar_SQL();
-                try
-                {
-                    conexaoExterna.ConfigurarConexao(new ConnectionSettings
-                    {
-                        ServerName = servidor,
-                        InitialDatabase = banco,
-                        TipoAutenticacao = TipoAutenticacao.SqlServerAuthentication,
-                        UsuarioLogin = usuario,
-                        Senha = txtSenhaDestino.Text,
-                        // Certificado deve ser validado por padrão: aceitar
-                        // qualquer certificado do servidor de destino abre a
-                        // conexão para interceptação (man-in-the-middle).
-                        // Instâncias com certificado autoassinado vão precisar
-                        // de uma opção explícita na tela (item separado).
-                        ConfiarCertificadoServidor = false
-                    });
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show(this, ObterMensagemAmigavel(ex), "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-
                 conexaoDestino = conexaoExterna;
-                bancoDestino = banco;
+                bancoDestino = bancoExterno;
             }
 
             await ExecutarComparacaoAsync(bancoOrigem, conexaoDestino, bancoDestino);
@@ -2295,11 +2231,11 @@ public partial class Menu_Raiz : Form
             void Religar()
             {
                 Cursor = Cursors.Default;
-                btnComparar.Enabled = true;
+                pnlTopo.Enabled = true;
                 SetBotoesAplicar(true);
             }
 
-            btnComparar.Enabled = false;
+            pnlTopo.Enabled = false;
             SetBotoesAplicar(false);
             Cursor = Cursors.WaitCursor;
             AplicacaoComparadorDto plano;
@@ -2383,6 +2319,27 @@ public partial class Menu_Raiz : Form
             }
             cmbBancoDestinoMesma.SelectedIndex = cmbBancoDestinoMesma.Items.Count > 1 ? 1 : (cmbBancoDestinoMesma.Items.Count > 0 ? 0 : -1);
         }
+
+        // O que está na grade vale para a seleção comparada: mudou, compare de novo.
+        void SelecaoMudou()
+        {
+            if (resultadoAtual is null)
+            {
+                return;
+            }
+
+            resultadoAtual = null;
+            grid.DataSource = null;
+            SetBotoesAplicar(false);
+            LimparResumoComparacao(lblResumoTotal, lblResumoIguais, lblResumoDiferentes, lblResumoAusentes);
+            painelOutro.MostrarAviso(null);
+            lblStatus.Text = "A seleção mudou. Compare de novo.";
+        }
+        painelOutro.Mudou += (_, _) => SelecaoMudou();
+        radioMesmaInstancia.CheckedChanged += (_, _) => SelecaoMudou();
+        radioOutroLocal.CheckedChanged += (_, _) => SelecaoMudou();
+        cmbBancoOrigem.SelectedIndexChanged += (_, _) => SelecaoMudou();
+        cmbBancoDestinoMesma.SelectedIndexChanged += (_, _) => SelecaoMudou();
 
         btnComparar.Click += (_, _) => _ = CompararCliqueAsync();
         btnAplicarSelOD.Click += (_, _) => _ = AplicarAsync(origemParaDestino: true, apenasSelecionado: true);
@@ -11063,6 +11020,23 @@ public partial class Menu_Raiz : Form
     }
 
     /// <summary>Limpa os contadores e destaca em vermelho o painel de resumo depois de uma comparação que falhou (a mensagem de erro em si já aparece num MessageBox à parte).</summary>
+    /// <summary>Volta o quadro de resultado ao estado de antes de comparar.</summary>
+    private static void LimparResumoComparacao(Label lblTotal, Label lblIguais, Label lblDiferentes, Label lblAusentes)
+    {
+        lblTotal.Text = "Clique em \"Comparar\" para ver o resultado.";
+        lblTotal.ForeColor = CorTextoSecundario;
+        lblIguais.Text = string.Empty;
+        lblDiferentes.Text = string.Empty;
+        lblAusentes.Text = string.Empty;
+    }
+
+    /// <summary>"Comparar" e a altura do topo descem junto com o painel do outro servidor.</summary>
+    private static void AjustarTopoComparador(Panel topo, Button comparar, Control? painelOutro)
+    {
+        comparar.Top = painelOutro is null ? 176 : Math.Max(176, painelOutro.Bottom + 8);
+        topo.Height = comparar.Top + 42;
+    }
+
     private static void LimparResumoComparacaoAposFalha(Label lblTotal, Label lblIguais, Label lblDiferentes, Label lblAusentes)
     {
         lblTotal.Text = "Falha ao comparar.";
