@@ -145,7 +145,7 @@ Um commit por tarefa, direto na `main`. As tarefas 4, 5 e 6 mexem no `Menu_Raiz.
   - Dependência: 3 e 4.
   - Aceite: os quatro pontos usam o diálogo novo; cancelar volta antes de desabilitar botões e de iniciar a operação.
 
-- [ ] **6. `[sonnet]` Confirmação no shrink e na exclusão em lote**
+- [x] **6. `[sonnet]` Confirmação no shrink e na exclusão em lote**
   - Mesma troca em: shrink do log (~8264), shrink do banco (~8300), exclusão por data (~8354) e por ID (~8460).
   - Ler o banco **uma vez**, antes da pergunta: `BancoAtual() ?? ConfiguracaoAtual?.InitialDatabase`. Usar essa variável na
     pergunta e na execução. Fora de Produção, sem banco, manter o texto "banco padrão da conexão".

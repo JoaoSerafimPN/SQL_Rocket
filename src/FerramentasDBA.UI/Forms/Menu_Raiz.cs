@@ -8285,20 +8285,20 @@ public partial class Menu_Raiz : Form
             btnShrinkLog.Enabled = false;
             try
             {
-                var banco = BancoAtual() ?? "banco padrão da conexão";
-                var confirmacao = MessageBox.Show(this,
-                    $"Confirma o SHRINK do arquivo de log (LDF) do banco \"{banco}\"? O Recovery Model será alterado " +
+                // Lido uma vez só: o banco confirmado é o mesmo usado na execução.
+                var banco = BancoAtual() ?? _conectarSql.ConfiguracaoAtual?.InitialDatabase;
+                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
+                    $"Confirma o SHRINK do arquivo de log (LDF) do banco \"{banco ?? "banco padrão da conexão"}\"? O Recovery Model será alterado " +
                     "temporariamente para SIMPLE (e restaurado ao original ao final, mesmo se algo der errado) para " +
                     "permitir o TRUNCATEONLY — reduz o tamanho do arquivo de log, mas pode gerar fragmentação; evite " +
                     "fazer isso com frequência.",
-                    "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
+                    "SQL Rocket"))
                 {
                     return;
                 }
 
                 await ExecutarManutencaoIndiceAsync("Shrink do Log (LDF)",
-                    (progresso, ct) => _moduloManutencao.ExecutarShrinkLogAsync(BancoAtual(), progresso, ct),
+                    (progresso, ct) => _moduloManutencao.ExecutarShrinkLogAsync(banco, progresso, ct),
                     "Atenção: shrink de log pode demorar em bancos grandes e pode gerar fragmentação. Evite cancelar " +
                     "no meio da operação — mesmo se cancelar, o Recovery Model original é restaurado antes de encerrar.");
             }
@@ -8321,18 +8321,18 @@ public partial class Menu_Raiz : Form
             btnShrinkBanco.Enabled = false;
             try
             {
-                var banco = BancoAtual() ?? "banco padrão da conexão";
-                var confirmacao = MessageBox.Show(this,
-                    $"Confirma o SHRINK completo do banco de dados \"{banco}\" (dados e log)? Reduz o tamanho dos " +
+                // Lido uma vez só: o banco confirmado é o mesmo usado na execução.
+                var banco = BancoAtual() ?? _conectarSql.ConfiguracaoAtual?.InitialDatabase;
+                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
+                    $"Confirma o SHRINK completo do banco de dados \"{banco ?? "banco padrão da conexão"}\" (dados e log)? Reduz o tamanho dos " +
                     "arquivos, mas pode gerar fragmentação e impactar o desempenho durante a execução.",
-                    "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
+                    "SQL Rocket"))
                 {
                     return;
                 }
 
                 await ExecutarManutencaoIndiceAsync("Shrink do Banco Completo",
-                    (progresso, ct) => _moduloManutencao.ExecutarShrinkBancoAsync(BancoAtual(), progresso, ct),
+                    (progresso, ct) => _moduloManutencao.ExecutarShrinkBancoAsync(banco, progresso, ct),
                     "Atenção: shrink de banco pode demorar bastante em bancos grandes e pode gerar fragmentação e " +
                     "impactar o desempenho durante a execução. Evite cancelar no meio da operação.");
             }
@@ -8376,16 +8376,16 @@ public partial class Menu_Raiz : Form
                     return;
                 }
 
-                var confirmacao = MessageBox.Show(this,
-                    $"Confirma a exclusão de TODOS os registros de \"{tabela}\" onde \"{coluna}\" seja menor ou igual " +
-                    $"a {dataLimite:dd/MM/yyyy HH:mm}? Esta ação NÃO pode ser desfeita.",
-                    "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
+                // Lido uma vez só: o banco confirmado é o mesmo usado na execução.
+                var banco = BancoAtual() ?? _conectarSql.ConfiguracaoAtual?.InitialDatabase;
+                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
+                    $"Confirma a exclusão de TODOS os registros de \"{tabela}\" (banco \"{banco ?? "banco padrão da conexão"}\") " +
+                    $"onde \"{coluna}\" seja menor ou igual a {dataLimite:dd/MM/yyyy HH:mm}? Esta ação NÃO pode ser desfeita.",
+                    "SQL Rocket"))
                 {
                     return;
                 }
 
-                var banco = BancoAtual();
                 await ExecutarManutencaoIndiceAsync($"Limpeza por data — {tabela}",
                     (progresso, ct) => _moduloManutencao.ExcluirRegistrosPorDataAsync(tabela, coluna, dataLimite, banco, progresso, ct),
                     "Atenção: exclusão de registros é uma operação IRREVERSÍVEL. Cancelar no meio da operação " +
@@ -8482,16 +8482,16 @@ public partial class Menu_Raiz : Form
                 var coluna = chavePrimariaAtual.NomeColuna;
                 var idLimite = (long)numIdLimite.Value;
 
-                var confirmacao = MessageBox.Show(this,
-                    $"Confirma a exclusão de TODOS os registros de \"{tabela}\" onde \"{coluna}\" seja menor ou igual " +
-                    $"a {idLimite}? Esta ação NÃO pode ser desfeita.",
-                    "SQL Rocket", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (confirmacao != DialogResult.Yes)
+                // Lido uma vez só: o banco confirmado é o mesmo usado na execução.
+                var banco = BancoAtual() ?? _conectarSql.ConfiguracaoAtual?.InitialDatabase;
+                if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
+                    $"Confirma a exclusão de TODOS os registros de \"{tabela}\" (banco \"{banco ?? "banco padrão da conexão"}\") " +
+                    $"onde \"{coluna}\" seja menor ou igual a {idLimite}? Esta ação NÃO pode ser desfeita.",
+                    "SQL Rocket"))
                 {
                     return;
                 }
 
-                var banco = BancoAtual();
                 await ExecutarManutencaoIndiceAsync($"Limpeza por ID — {tabela}",
                     (progresso, ct) => _moduloManutencao.ExcluirRegistrosPorChaveAsync(tabela, coluna, idLimite, banco, progresso, ct),
                     "Atenção: exclusão de registros é uma operação IRREVERSÍVEL. Cancelar no meio da operação " +
