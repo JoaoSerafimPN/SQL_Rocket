@@ -2,20 +2,27 @@
 
 ## Divisão de modelos (regra deste projeto)
 
-| Tipo de trabalho | Modelo | Como é aplicado |
+O **Opus é o orquestrador**: conversa com o João, planeja, distribui o trabalho e confere o
+resultado. Quem executa são os subagentes.
+
+| Trabalho | Modelo | Quem |
 |---|---|---|
-| Planejar (entender o pedido, ler o código, propor o plano) | **Opus** | Modo de planejamento (`Shift+Tab` até aparecer "plan mode"). O modelo padrão do projeto é `opusplan` (ver `.claude/settings.json`), que usa Opus enquanto estiver em plan mode. |
-| Desenvolver (criar e alterar código, testes, documentação) | **Sonnet** | Ao aprovar o plano e sair do plan mode, o `opusplan` troca sozinho para Sonnet. |
-| Mover e renomear arquivos e pastas | **Haiku** | Subagente `organizador-arquivos` (`.claude/agents/organizador-arquivos.md`, `model: haiku`). |
+| Entender o pedido, planejar, distribuir, revisar, fazer o commit | **Opus** | Sessão principal (`.claude/settings.json`) |
+| Criar e alterar código, testes e documentação | **Sonnet** | Subagente `desenvolvedor` |
+| Mover e renomear arquivos e pastas | **Haiku** | Subagente `organizador-arquivos` |
 
-Regras para o Claude seguir:
+Ordem de cada item do `docs/ROADMAP.md`:
 
-- Enquanto estiver planejando, não altere nenhum arquivo. O plano termina com a aprovação do usuário; só então começa o desenvolvimento.
-- Toda operação que for só mover ou renomear arquivos/pastas deve ser delegada ao subagente `organizador-arquivos`. Não faça `mv`, `git mv`, `Move-Item` ou `Rename-Item` diretamente na sessão principal.
-- Se mover ou renomear exigir mudança de código (namespace, nome de classe, caminho dentro de um `.csproj`, nome de recurso embutido), o subagente só lista o que precisa mudar. A alteração do código em si é feita na sessão principal, em modo de desenvolvimento (Sonnet).
-- Qualquer subagente novo criado para este projeto deve declarar `model:` explicitamente. Sem esse campo ele herda o modelo da sessão e pode acabar rodando em Opus.
+1. **Planejar.** Leia o código envolvido e apresente o plano. Espere a aprovação do João antes de alterar qualquer arquivo.
+2. **Distribuir.** Passe ao `desenvolvedor` tarefas completas: arquivos, comportamento esperado, regras que se aplicam e quais testes escrever. Ele não vê a conversa. Tarefas que mexem no mesmo arquivo vão uma depois da outra, nunca em paralelo.
+3. **Conferir.** Leia o diff e rode o build e os testes; não confie só no relato do subagente. Se algo estiver errado, devolva ao `desenvolvedor` dizendo o que corrigir.
+4. **Concluir.** Marque o item no roteiro, faça o commit na `main` e diga ao João o que mudou e o que ele precisa testar.
 
-Observação: este arquivo é orientação, não trava. Se a sessão for iniciada com `--model`, ou se o modelo for trocado com `/model` no meio dela, essa escolha vale para aquela sessão. Para voltar ao padrão do projeto: `/model opusplan`.
+- A sessão principal não escreve código nem move arquivos. Exceção: correção de uma ou duas linhas encontrada na conferência.
+- Se mover ou renomear exigir mudança de código, o `organizador-arquivos` lista os pontos e o `desenvolvedor` corrige.
+- Subagente novo deve declarar `model:`. Sem esse campo ele herda o modelo da sessão e roda em Opus.
+
+Este arquivo é orientação, não trava. Se o modelo for trocado com `/model`, `/model opus` volta ao padrão.
 
 ## Contexto do projeto
 
