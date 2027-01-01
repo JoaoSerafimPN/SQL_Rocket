@@ -117,8 +117,18 @@ public class Modulo_Indices
             });
         }
 
-        return resultado;
+        return AgruparPorIndice(resultado);
     }
+
+    /// <summary>
+    /// Uma linha por índice (esquema.tabela + índice), com a maior fragmentação.
+    /// sys.dm_db_index_physical_stats devolve uma linha por partição e por tipo
+    /// de armazenamento, e o ALTER INDEX age sobre o índice inteiro.
+    /// </summary>
+    public static List<IndiceFragmentacaoDto> AgruparPorIndice(IEnumerable<IndiceFragmentacaoDto> linhas) =>
+        linhas.OrderByDescending(l => l.PercentualFragmentacao)
+            .DistinctBy(l => (l.NomeTabela, l.NomeIndice))
+            .ToList();
 
     /// <summary>
     /// Reconstrói (REBUILD) um único índice. Parte da stored procedure de
@@ -197,7 +207,7 @@ public class Modulo_Indices
         IReadOnlyList<IndiceFragmentacaoDto> indices, string? nomeBanco = null,
         IProgress<string>? mensagens = null, CancellationToken ct = default)
     {
-        var alvo = indices.Where(i => i.PercentualFragmentacao > 30).ToList();
+        var alvo = AgruparPorIndice(indices).Where(i => i.PercentualFragmentacao > 30).ToList();
         if (alvo.Count == 0)
         {
             mensagens?.Report("Nenhum índice com fragmentação acima de 30% nesta lista — nada para reconstruir.");
@@ -225,7 +235,7 @@ public class Modulo_Indices
         IReadOnlyList<IndiceFragmentacaoDto> indices, string? nomeBanco = null,
         IProgress<string>? mensagens = null, CancellationToken ct = default)
     {
-        var alvo = indices.Where(i => i.PercentualFragmentacao > 5 && i.PercentualFragmentacao <= 30).ToList();
+        var alvo = AgruparPorIndice(indices).Where(i => i.PercentualFragmentacao > 5 && i.PercentualFragmentacao <= 30).ToList();
         if (alvo.Count == 0)
         {
             mensagens?.Report("Nenhum índice com fragmentação entre 5% e 30% nesta lista — nada para reorganizar.");
