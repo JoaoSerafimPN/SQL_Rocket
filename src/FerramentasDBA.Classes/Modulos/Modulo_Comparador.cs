@@ -271,6 +271,13 @@ public class Modulo_Comparador
             .Concat(aplicaveis.Select(a => a.Novo).OrderByDescending(d => d.EhClustered)
                 .Select(d => ScriptIndice.MontarRecriacao(d, escreverSemCompressao.Contains(d))));
 
+        if (ScriptIndice.AvisoDeAmostraDesconhecida(aplicaveis
+                .Where(a => a.Novo.AmostraFixaDesconhecida || a.Atual?.AmostraFixaDesconhecida == true)
+                .Select(a => $"{a.Novo.Esquema}.{a.Novo.Tabela} / {a.Novo.Nome}").ToList()) is { } amostra)
+        {
+            avisos.Insert(0, amostra);
+        }
+
         return new AplicacaoComparadorDto
         {
             Lote = string.Join("\n", comandos),

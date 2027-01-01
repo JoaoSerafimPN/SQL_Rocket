@@ -385,4 +385,44 @@ public class ScriptIndiceTests
         Assert.Equal(
             fim is null ? null : "ALTER INDEX [IX_A] ON [dbo].[Cmp] REBUILD PARTITION = ALL" + fim,
             ScriptIndice.MontarRebuild("dbo.Cmp", "IX_A", tipo, semRecalculo));
+
+    private static Dictionary<string, object?> Colunas(params (string Nome, object? Valor)[] colunas) =>
+        colunas.ToDictionary(c => c.Nome, c => c.Valor, StringComparer.OrdinalIgnoreCase);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AmostraFixa_No2019_VemDeSysStats(bool fixa) =>
+        Assert.Equal((fixa, false), ScriptIndice.LerAmostraFixa(Colunas(("has_persisted_sample", fixa)), null));
+
+    [Theory]
+    [InlineData(50.0, true)]
+    [InlineData(0.0, false)]
+    public void AmostraFixa_No2016e2017_VemDasPropriedadesERecusaOIndice(double percentual, bool fixa)
+    {
+        var lida = ScriptIndice.LerAmostraFixa(Colunas(), Colunas(("persisted_sample_percent", percentual), ("data_", DateTime.Now)));
+
+        Assert.Equal((fixa, false), lida);
+        Assert.Equal(fixa, ScriptIndice.MotivosParaRecusar(Indice() with { AmostraFixaNaEstatistica = lida.Fixa })
+            .Any(m => m.Contains("amostra")));
+    }
+
+    [Fact]
+    public void AmostraFixa_SemPermissaoParaLer_EDesconhecidaMasNaoRecusa()
+    {
+        var lida = ScriptIndice.LerAmostraFixa(Colunas(), Colunas(("persisted_sample_percent", null), ("data_", DateTime.Now)));
+
+        Assert.Equal((false, true), lida);
+        Assert.DoesNotContain(ScriptIndice.MotivosParaRecusar(Indice() with { AmostraFixaDesconhecida = true }),
+            m => m.Contains("amostra"));
+    }
+
+    [Fact]
+    public void AmostraFixa_BuildSemORecursoOuEstatisticaNuncaMontada_NaoAvisa()
+    {
+        Assert.Equal((false, false), ScriptIndice.LerAmostraFixa(Colunas(), Colunas(("data_", DateTime.Now))));
+        Assert.Equal((false, false), ScriptIndice.LerAmostraFixa(Colunas(), Colunas(("persisted_sample_percent", null), ("data_", null))));
+        Assert.Equal((false, false), ScriptIndice.LerAmostraFixa(Colunas(), null));
+        Assert.Null(ScriptIndice.AvisoDeAmostraDesconhecida(Array.Empty<string>()));
+    }
 }

@@ -673,6 +673,22 @@ public class Modulo_Indices
         return definicao;
     }
 
+    /// <summary>
+    /// Aviso para a pergunta antes de excluir e recriar índices (de um índice, de uma tabela
+    /// ou do banco todo); nulo quando não há o que avisar. Não altera nada.
+    /// </summary>
+    public async Task<string?> LerAvisoDeAmostraAsync(
+        string? nomeBanco, string? nomeTabela = null, string? nomeIndice = null, CancellationToken ct = default)
+    {
+        await using SqlConnection conexao = await _conexao.AbrirConexaoAsync(ct);
+        MudarBancoSeInformado(conexao, nomeBanco);
+
+        var definicoes = await LerDefinicoesAsync(
+            conexao, nomeTabela is null ? null : IdentificadorSql.Qualificar(nomeTabela), nomeIndice, ct);
+        return ScriptIndice.AvisoDeAmostraDesconhecida(definicoes.Where(d => d.AmostraFixaDesconhecida)
+            .Select(d => $"{d.Esquema}.{d.Tabela} / {d.Nome}").ToList());
+    }
+
     /// <summary>Fill factor padrão do servidor da conexão.</summary>
     internal static async Task<int> LerFillFactorPadraoAsync(SqlConnection conexao, CancellationToken ct)
     {
@@ -728,6 +744,20 @@ public class Modulo_Indices
 
         var estatisticas = (await Ler("SELECT * FROM sys.stats WHERE " + Da("object_id") + ";"))
             .ToDictionary(l => Chave(l, id: "stats_id"));
+        // Antes do 2019, sys.stats não diz se a amostra é fixa. Antes do 2016 o recurso não existe.
+        var amostras = new Dictionary<(int, int), Dictionary<string, object?>>();
+        if (estatisticas.Count > 0 && !estatisticas.Values.First().ContainsKey("has_persisted_sample")
+            && (await LerLinhasAsync(conexao, "SELECT CONVERT(int, SERVERPROPERTY('ProductMajorVersion')) AS versao_;", ct))
+                .Single()["versao_"] is int versao && versao >= 13)
+        {
+            amostras = (await Ler(
+                    "SELECT S.object_id AS objeto_, S.stats_id AS estatistica_, STATS_DATE(S.object_id, S.stats_id) AS data_, P.* " +
+                    "FROM sys.stats AS S OUTER APPLY sys.dm_db_stats_properties(S.object_id, S.stats_id) AS P " +
+                    "WHERE " + Da("S.object_id") + " AND EXISTS (SELECT 1 FROM sys.indexes AS I " +
+                    "WHERE I.object_id = S.object_id AND I.index_id = S.stats_id AND I.name IS NOT NULL);"))
+                .ToDictionary(l => Chave(l, "objeto_", "estatistica_"));
+        }
+
         var particoes = (await Ler("SELECT * FROM sys.partitions WHERE " + Da("object_id") + " ORDER BY partition_number;"))
             .ToLookup(l => Chave(l));
         var espacos = (await LerLinhasAsync(conexao, "SELECT data_space_id, name, type FROM sys.data_spaces;", ct))
@@ -767,6 +797,7 @@ public class Modulo_Indices
             var doIndice = particoes[chave].ToList();
             var espaco = espacos.GetValueOrDefault(Convert.ToInt32(ix["data_space_id"]));
             var dadosTabela = tabelas.GetValueOrDefault(chave.Item1);
+            var amostra = ScriptIndice.LerAmostraFixa(estatistica, amostras.GetValueOrDefault(chave));
 
             return new DefinicaoIndice
             {
@@ -802,7 +833,8 @@ public class Modulo_Indices
                 CriadoPeloAjusteAutomatico = Sim(ix, "auto_created"),
                 CompressaoXml = doIndice.Any(p => Sim(p, "xml_compression")),
                 SuprimeAvisoDeDuplicada = Sim(ix, "suppress_dup_key_messages"),
-                AmostraFixaNaEstatistica = Sim(estatistica, "has_persisted_sample"),
+                AmostraFixaNaEstatistica = amostra.Fixa,
+                AmostraFixaDesconhecida = amostra.Desconhecida,
                 TemDescricao = descricoes.Contains(chave),
                 EmViewIndexada = ((string)ix["tipo_objeto_"]!).Trim() == "V",
                 TabelaComFilestream = dadosTabela is not null && Valor(dadosTabela, "filestream_data_space_id") is not null,

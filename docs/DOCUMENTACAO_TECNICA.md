@@ -278,7 +278,8 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   - Comparador de Índices: se um banco tiver índices que só diferem em maiúsculas na mesma tabela, a comparação para com a mensagem. Nada é alterado.
   - Comparadores: cada leitura do catálogo tem limite de 30 segundos. Em banco muito grande, ou com outra sessão alterando estrutura, pode dar erro de tempo. Nada é alterado; tente de novo.
   - Rebuild: índice comum sem linha em `sys.stats` não é reconstruído, e a tela diz o motivo. Columnstore, XML e espacial são reconstruídos sem essa opção.
-  - Rebuild: estatística incremental por partição (`STATISTICS_INCREMENTAL`) e amostra fixa da estatística não são lidas nem repetidas.
+  - Rebuild: estatística incremental por partição (`STATISTICS_INCREMENTAL`) e amostra fixa da estatística não são lidas nem repetidas. Antes do 2016 SP2 CU17, 2017 CU26 e 2019 CU10, o próprio SQL Server volta a amostra ao padrão no Rebuild.
+  - Amostra fixa antes do SQL Server 2019: é lida de `sys.dm_db_stats_properties`, que exige `SELECT` nas colunas (ou ser dono, `db_owner` ou `db_ddladmin`). Sem isso, excluir índice, collation e Comparador de Índices avisam na pergunta que ela pode se perder. "Atualizar estatísticas" usa `FULLSCAN` sem `PERSIST_SAMPLE_PERCENT`, o que desfaz a amostra fixa em qualquer versão.
   - Comparador de Banco de dados: coluna `ROWGUIDCOL`, com `IDENTITY NOT FOR REPLICATION` ou de tipo criado pelo usuário, em qualquer lado, é recusada. A definição do tipo não é comparada. Isso aparece na coluna "Observação", e o resumo conta as observações em vez de dizer "Tudo igual!".
   - Comparador de Banco de dados: coluna e tabela novas saem sem chave, índice, `DEFAULT`, `CHECK`, descrição, gatilho e opções da tabela, e o `IDENTITY` recomeça como (1,1). A pergunta avisa.
   - Comparador de Banco de dados: a dimensão do tipo `vector` (SQL Server 2025 e Azure SQL) não é comparada, e criar uma coluna dessas dá erro.

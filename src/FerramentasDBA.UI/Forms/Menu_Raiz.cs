@@ -3384,8 +3384,21 @@ public partial class Menu_Raiz : Form
                 var ehRestricao = indice.EhChavePrimaria || indice.EhRestricaoUnica;
                 var tipoRegistro = indice.EhChavePrimaria ? "a chave primária" : ehRestricao ? "a restrição única" : "o índice";
 
+                string? avisoAmostra;
+                try
+                {
+                    avisoAmostra = await _moduloIndices.LerAvisoDeAmostraAsync(banco, indice.NomeTabela, indice.NomeIndice);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, $"Nada foi excluído.\n\n{ObterMensagemAmigavel(ex)}",
+                        "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
                 if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                     $"Tem certeza que deseja excluir {tipoRegistro} \"{indice.NomeIndice}\" da tabela \"{indice.NomeTabela}\"?" +
+                    (avisoAmostra is null ? string.Empty : $"\n\nAtenção: {avisoAmostra}") +
                     "\n\nEm seguida será pedido para salvar um script de recriação em um arquivo local — guarde-o para " +
                     "poder recriar o índice se precisar reverter.",
                     "Confirmar exclusão")
@@ -8079,6 +8092,22 @@ public partial class Menu_Raiz : Form
             }
         }
 
+        // Para a pergunta das duas trocas de collation. Lido = false: a leitura falhou e nada é feito.
+        async Task<(bool Lido, string Aviso)> LerAvisoDeAmostraDaCollationAsync(string banco, string? tabela)
+        {
+            try
+            {
+                var aviso = await _moduloIndices.LerAvisoDeAmostraAsync(banco, tabela);
+                return (true, aviso is null ? string.Empty : $"Atenção: {aviso}\n\n");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Nada foi alterado.\n\n{ObterMensagemAmigavel(ex)}",
+                    "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return (false, string.Empty);
+            }
+        }
+
         // "Mudar a collation das colunas" — único dos 3 botões com script
         // fornecido pelo usuário (gerador de "ALTER TABLE ... ALTER COLUMN
         // ... COLLATE"). Gera e executa um ALTER por coluna de texto do
@@ -8096,6 +8125,12 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
+            var (lido, avisoAmostra) = await LerAvisoDeAmostraDaCollationAsync(banco, null);
+            if (!lido)
+            {
+                return;
+            }
+
             if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                 "Mudar a collation das colunas\n\n" +
                 $"Esta operação deixará o banco de dados \"{banco}\" OFFLINE para os usuários enquanto for executada " +
@@ -8103,6 +8138,7 @@ public partial class Menu_Raiz : Form
                 "(removendo e recriando automaticamente os índices que dependerem de alguma delas).\n\n" +
                 "Cada tabela fica bloqueada durante toda a operação da coluna. Se algum índice da coluna não puder ser " +
                 "refeito, a coluna é recusada e nada muda nela. Colunas com máscara de dados (MASKED) ou SPARSE também são recusadas.\n\n" +
+                avisoAmostra +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado da operação e a lista de colunas que não puderam ser alteradas.\n\n" +
                 "Deseja continuar?",
                 "Confirmar alteração de collation"))
@@ -8204,6 +8240,13 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
+            var (lido, avisoAmostra) = await LerAvisoDeAmostraDaCollationAsync(banco,
+                $"[{IdentificadorSql.EscaparColchetes(esquema)}].[{IdentificadorSql.EscaparColchetes(tabela)}]");
+            if (!lido)
+            {
+                return;
+            }
+
             if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                 "Mudar a collation da coluna selecionada\n\n" +
                 $"Esta operação altera só a coluna [{esquema}].[{tabela}].[{coluna}] do banco \"{banco}\" para a collation \"{novaCollation}\" " +
@@ -8211,6 +8254,7 @@ public partial class Menu_Raiz : Form
                 "colunas do banco NÃO são afetadas. Só a tabela dessa coluna fica bloqueada, durante toda a operação. " +
                 "Se algum índice não puder ser refeito, a coluna é recusada e nada muda. Coluna com máscara de dados (MASKED) " +
                 "ou SPARSE também é recusada.\n\n" +
+                avisoAmostra +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado.\n\n" +
                 "Deseja continuar?",
                 "Confirmar alteração de collation")

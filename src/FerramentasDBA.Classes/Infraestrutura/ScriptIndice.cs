@@ -54,6 +54,9 @@ public sealed record DefinicaoIndice
     public bool CompressaoXml { get; init; }
     public bool SuprimeAvisoDeDuplicada { get; init; }
     public bool AmostraFixaNaEstatistica { get; init; }
+
+    /// <summary>O servidor tem amostra fixa, mas o login não conseguiu ler a deste índice: avisa, não recusa.</summary>
+    public bool AmostraFixaDesconhecida { get; init; }
     public bool TemDescricao { get; init; }
     public bool EmViewIndexada { get; init; }
     public bool TabelaComFilestream { get; init; }
@@ -72,6 +75,42 @@ public static class ScriptIndice
     /// </summary>
     public static int FillFactorEfetivo(int doIndice, int padraoDoServidor) =>
         doIndice == 0 && padraoDoServidor is not (0 or 100) ? 100 : doIndice;
+
+    /// <summary>
+    /// Amostra fixa (PERSIST_SAMPLE_PERCENT) da estatística de um índice. Do 2019 em diante,
+    /// sys.stats diz. No 2016 SP1 CU4 e no 2017 CU1, só sys.dm_db_stats_properties, que não
+    /// devolve nada sem SELECT nas colunas. Build sem a coluna não tem o recurso.
+    /// </summary>
+    /// <param name="estatistica">A linha de sys.stats; nulo quando não há.</param>
+    /// <param name="propriedades">
+    /// A linha de sys.stats com OUTER APPLY em sys.dm_db_stats_properties, mais data_ (STATS_DATE);
+    /// nulo quando a consulta não foi feita.
+    /// </param>
+    public static (bool Fixa, bool Desconhecida) LerAmostraFixa(
+        IReadOnlyDictionary<string, object?>? estatistica, IReadOnlyDictionary<string, object?>? propriedades)
+    {
+        if (estatistica is not null && estatistica.TryGetValue("has_persisted_sample", out var tem))
+        {
+            return (tem is not null && Convert.ToBoolean(tem), false);
+        }
+
+        if (propriedades is null || !propriedades.TryGetValue("persisted_sample_percent", out var percentual))
+        {
+            return (false, false);
+        }
+
+        // Sem data, a estatística nunca foi montada (tabela vazia) e não tem amostra guardada.
+        return percentual is null
+            ? (false, propriedades.GetValueOrDefault("data_") is not null)
+            : (Convert.ToDouble(percentual) > 0, false);
+    }
+
+    /// <summary>Texto para a pergunta de confirmação; nulo quando não há índice nessa situação.</summary>
+    public static string? AvisoDeAmostraDesconhecida(IReadOnlyList<string> indices) => indices.Count == 0
+        ? null
+        : "Não foi possível saber se a estatística destes índices tem a amostra fixada (o login não consegue lê-la): " +
+          string.Join(", ", indices.Take(5)) + (indices.Count > 5 ? $" e mais {indices.Count - 5}" : string.Empty) +
+          ". Se forem excluídos e recriados, a amostra fixa se perde.";
 
     /// <summary>Vazia quando o índice pode ser excluído e recriado sem perder nada.</summary>
     public static List<string> MotivosParaRecusar(DefinicaoIndice def)

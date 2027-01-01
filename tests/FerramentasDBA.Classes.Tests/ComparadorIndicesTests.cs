@@ -85,6 +85,21 @@ public class ComparadorIndicesTests
         Assert.Contains("OPTIMIZE_FOR_SEQUENTIAL_KEY = ON", comSuporte.Lote);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AmostraFixaDesconhecida_AvisaNaPergunta_EContinuaAplicavel(bool noAlterado)
+    {
+        var a = Indice() with { FillFactor = 80, AmostraFixaDesconhecida = !noAlterado };
+        var b = Indice() with { AmostraFixaDesconhecida = noAlterado };
+
+        var plano = Planejar(new[] { Linha(a, b) }, new[] { a }, new[] { b });
+
+        Assert.Empty(plano.Recusados);
+        Assert.NotEmpty(plano.Lote);
+        Assert.Contains("dbo.Cmp / IX_A", Assert.Single(plano.Avisos));
+    }
+
     [Fact]
     public void SoNoLadoAlterado_EhContadoESemComando()
     {
