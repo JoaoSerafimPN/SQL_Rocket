@@ -26,6 +26,12 @@ public sealed record ColunaTabelaDto
     /// <summary>Escala para tipos decimal/numeric e casas dos segundos para time/datetime2/datetimeoffset; null para os demais.</summary>
     public byte? Escala { get; init; }
 
+    /// <summary>Dimensões de uma coluna vector (sys.columns.vector_dimensions); null para os demais tipos.</summary>
+    public int? Dimensoes { get; init; }
+
+    /// <summary>Coluna vector com tipo base float16 (sys.columns.vector_base_type = 1); o padrão é float32.</summary>
+    public bool VetorFloat16 { get; init; }
+
     public bool Nulavel { get; init; }
     public bool IsIdentity { get; init; }
 
@@ -54,7 +60,9 @@ public sealed record ColunaTabelaDto
                 ? $"({(MaxLength.Value == -1 ? "MAX" : MaxLength.Value.ToString())})"
                 : Precisao.HasValue
                     ? $"({Precisao}, {Escala ?? 0})"
-                    : Escala.HasValue ? $"({Escala})" : string.Empty;
+                    : Dimensoes.HasValue
+                        ? $"({Dimensoes}{(VetorFloat16 ? ", float16" : string.Empty)})"
+                        : Escala.HasValue ? $"({Escala})" : string.Empty;
 
             var texto = $"{TipoDado}{tamanho}";
             if (Collation is not null)

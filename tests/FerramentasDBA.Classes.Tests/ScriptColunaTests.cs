@@ -414,4 +414,77 @@ public class ScriptColunaTests
         linha["tipo_do_usuario_"] = false;
         Assert.True(Modulo_Comparador.LerColuna(linha, mascara: false).SemCollate);
     }
+
+    private static ColunaTabelaDto Vetor(int? dimensoes, bool float16 = false, bool nulavel = true) => new()
+    {
+        Esquema = "dbo",
+        Tabela = "T",
+        NomeColuna = "Embedding",
+        Posicao = 2,
+        TipoDado = "vector",
+        Dimensoes = dimensoes,
+        VetorFloat16 = float16,
+        Nulavel = nulavel
+    };
+
+    [Theory]
+    [InlineData(4, false)]
+    [InlineData(3, true)]
+    public void Vector_DimensaoOuTipoBaseDiferente_EDiferenteERecusado(int dimensoes, bool float16)
+    {
+        var fonte = Vetor(dimensoes, float16);
+        var alvo = Vetor(3);
+
+        var plano = Aplicar(fonte, alvo);
+
+        Assert.False(ScriptColuna.Iguais(fonte, alvo));
+        Assert.Empty(plano.Lote);
+        Assert.Contains(Assert.Single(plano.Recusados).Motivos, m => m.Contains("vector"));
+    }
+
+    [Fact]
+    public void Vector_Igual_NaoGeraComando()
+    {
+        var plano = Aplicar(Vetor(3), Vetor(3));
+
+        Assert.Empty(plano.Lote);
+        Assert.Empty(plano.Recusados);
+    }
+
+    [Theory]
+    [InlineData(false, "[vector](3) NULL")]
+    [InlineData(true, "[vector](3, float16) NULL")]
+    public void Vector_ColunaETabelaNovas_LevamADimensao(bool float16, string esperado)
+    {
+        Assert.Contains(esperado, Aplicar(Vetor(3, float16), null).Lote);
+        Assert.Contains(esperado, ScriptColuna.Planejar(
+            new[] { Linha(Vetor(3, float16), null) }, new[] { Vetor(3, float16) }, Array.Empty<ColunaTabelaDto>(), true).Lote);
+    }
+
+    [Fact]
+    public void Vector_SemADimensaoLida_NuncaECriado()
+    {
+        var plano = Aplicar(Vetor(null), null);
+
+        Assert.Empty(plano.Lote);
+        Assert.Single(plano.Recusados);
+    }
+
+    [Fact]
+    public void Vector_LidoDeSysColumns_EOServidorSemAColunaNaoQuebra()
+    {
+        var linha = new Dictionary<string, object?>
+        {
+            ["esquema_"] = "dbo", ["tabela_"] = "T", ["name"] = "Embedding", ["tipo_"] = "vector",
+            ["column_id"] = 2, ["is_nullable"] = true, ["is_identity"] = false
+        };
+        Assert.Null(Modulo_Comparador.LerColuna(linha, false).Dimensoes);
+
+        linha["vector_dimensions"] = 3;
+        linha["vector_base_type"] = (byte)1;
+        var lida = Modulo_Comparador.LerColuna(linha, false);
+
+        Assert.Equal(3, lida.Dimensoes);
+        Assert.StartsWith("vector(3, float16)", lida.Resumo);
+    }
 }

@@ -538,6 +538,8 @@ public class Modulo_Comparador
         }
 
         var exato = Tipo("decimal", "numeric");
+        // Colunas de sys.columns só do SQL Server 2025 e do Azure SQL, lidas do "C.*".
+        var vetor = Tipo("vector");
 
         return new ColunaTabelaDto
         {
@@ -549,6 +551,8 @@ public class Modulo_Comparador
             MaxLength = tamanho,
             Precisao = exato ? Convert.ToByte(linha["precision"]) : null,
             Escala = exato || Tipo("time", "datetime2", "datetimeoffset") ? Convert.ToByte(linha["scale"]) : null,
+            Dimensoes = vetor && linha.GetValueOrDefault("vector_dimensions") is { } dimensoes ? Convert.ToInt32(dimensoes) : null,
+            VetorFloat16 = vetor && linha.GetValueOrDefault("vector_base_type") is { } tipoBase && Convert.ToInt32(tipoBase) == 1,
             Nulavel = Convert.ToBoolean(linha["is_nullable"]),
             IsIdentity = Convert.ToBoolean(linha["is_identity"]),
             Collation = linha.GetValueOrDefault("collation_name") as string,

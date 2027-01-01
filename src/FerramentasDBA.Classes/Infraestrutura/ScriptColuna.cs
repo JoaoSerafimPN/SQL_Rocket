@@ -119,7 +119,7 @@ public static class ScriptColuna
     }
 
     /// <summary>
-    /// Tipo, tamanho, precisão, escala (ou casas dos segundos), nulidade e IDENTITY.
+    /// Tipo, tamanho, precisão, escala (ou casas dos segundos), dimensão e tipo base do vector, nulidade e IDENTITY.
     /// Collation, MASKED e SPARSE não entram: aparecem em <see cref="Observacao"/>.
     /// </summary>
     public static bool Iguais(ColunaTabelaDto a, ColunaTabelaDto b) =>
@@ -178,6 +178,16 @@ public static class ScriptColuna
                 motivos.AddRange(MotivosDeProtecao(coluna.Mascara, coluna.Sparse).Concat(coluna.Recursos)
                     .Select(m => $"{lado}, {m}"));
             }
+        }
+
+        if (EhVector(fonte) && fonte.Dimensoes is null)
+        {
+            motivos.Add("no lado copiado, é vector e não foi possível ler a dimensão");
+        }
+
+        if (alvo is not null && (EhVector(fonte) || EhVector(alvo)) && !MesmoTipo(fonte, alvo))
+        {
+            motivos.Add("o programa não muda a dimensão nem o tipo base de uma coluna vector, e não converte de ou para vector");
         }
 
         if (fonte.Collation is not null && fonte.SemCollate)
@@ -387,7 +397,10 @@ public static class ScriptColuna
         colunas.Select(c => (c.Esquema, c.Tabela)).Distinct().Count() > 1;
 
     private static bool MesmoTipo(ColunaTabelaDto a, ColunaTabelaDto b) =>
-        Mesmo(a.TipoDado, b.TipoDado) && a.MaxLength == b.MaxLength && a.Precisao == b.Precisao && a.Escala == b.Escala;
+        Mesmo(a.TipoDado, b.TipoDado) && a.MaxLength == b.MaxLength && a.Precisao == b.Precisao && a.Escala == b.Escala
+        && a.Dimensoes == b.Dimensoes && a.VetorFloat16 == b.VetorFloat16;
+
+    private static bool EhVector(ColunaTabelaDto coluna) => Mesmo(coluna.TipoDado, "vector");
 
     /// <summary>
     /// A coluna que já é texto no lado alterado mantém a collation dela; a que vai
@@ -410,6 +423,10 @@ public static class ScriptColuna
         else if (TiposComPrecisao.Contains(fonte.TipoDado, StringComparer.OrdinalIgnoreCase) && fonte.Precisao is { } precisao)
         {
             tipo += $"({precisao}, {fonte.Escala ?? 0})";
+        }
+        else if (fonte.Dimensoes is { } dimensoes)
+        {
+            tipo += $"({dimensoes}{(fonte.VetorFloat16 ? ", float16" : string.Empty)})";
         }
         else if (fonte.Escala is { } casas)
         {
