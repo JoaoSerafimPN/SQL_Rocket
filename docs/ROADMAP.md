@@ -18,9 +18,8 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
 ## Etapa 1 — Fechar a versão 1.1
 
 - [x] **1.1 Testar o editor num SQL Server de homologação.** Roteiro no fim deste arquivo.
-  Fazer antes de qualquer outra coisa: a execução ainda não rodou contra um servidor real.
   *Testado pelo João na máquina dele (localhost) em 31/12/2026: funcionou para autocompletar, "Como
-  arrumar", Desfazer na transação, confirmação do DELETE sem WHERE e Cancelar. Também passaram os passos 2, 4, 8, 9, 10 e 11 do roteiro, no mesmo dia (localhost). Ainda não testados: passo 3 (troca de banco pelo `USE`) e passo 13 (Azure SQL).*
+  arrumar", Desfazer na transação, confirmação do DELETE sem WHERE e Cancelar. Também passaram os passos 2, 3, 4, 8, 9, 10 e 11 do roteiro, no mesmo dia (localhost). Ainda não testado: passo 13 (Azure SQL).*
 - [x] **1.2 Conexão marcada como Produção, Homologação ou Desenvolvimento.** Campo em
   `ConexaoSalvaDto` e na tela de login. Em Produção: faixa vermelha no topo e, nas operações
   destrutivas (restore, shrink, exclusão em lote, collation, comando crítico no editor),
@@ -48,10 +47,10 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   - Editor: a confirmação de comando crítico mostra os bancos atingidos em todos os ambientes.
   - Dicas de células que ficam soltas na tela depois de trocar de página.
   - Corrigir duas frases antigas da documentação técnica.
-  - *Código pronto. Testado em servidor de verdade (localhost) em 31/12/2026: passos 10, 11, 12, 13, 16, 17, 23, 32, 35, 36, 37, 39, 62, 63, 65, 67, 72, 74, 77, 79, 80, 88, 91, 94 e 95 do teste manual (`docs/planos/teste-manual.md`, arquivo local). Os passos 11 e 37 foram repetidos depois do item 1.4. No passo 23 (Rebuild de columnstore e XML) a mensagem de recusa não foi registrada. Ainda não testados: passos 21 a 25 do roteiro no fim deste arquivo.*
+  - *Código pronto. Testado em servidor de verdade (localhost) em 31/12/2026: passos 10, 11, 12, 13, 16, 17, 23, 32, 35, 36, 37, 39, 62, 63, 65, 67, 72, 74, 77, 79, 80, 88, 91, 94 e 95 do teste manual (`docs/planos/teste-manual.md`, arquivo local). Os passos 11 e 37 foram repetidos depois do item 1.4. O passo 23 (Rebuild de columnstore e XML) passou em 31/12/2026. Ainda não testados: passos 21 a 25 do roteiro no fim deste arquivo.*
 - [ ] **1.3 Versão 1.1.0:** atualizar os dois `.csproj`, `installer/Product.wxs`, a tela Sobre e
   o manual; gerar o instalador e publicar em Releases no GitHub.
-  - *Conferir antes de gerar o instalador (testes do editor que ainda não foram feitos): troca de banco pelo `USE` (passo 3 do roteiro) e troca de banco no Azure SQL (passo 13); lista de bancos (passos 14 a 16); gravação no alvo carregado (passos 17 a 26). Já passaram em localhost, em 31/12/2026: passos 2, 4, 8, 9, 10 e 11 do roteiro.*
+  - *Conferir antes de gerar o instalador: troca de banco no Azure SQL (passo 13 do roteiro); lista de bancos (passos 14 a 16); gravação no alvo carregado (passos 17 a 26). Já passaram em localhost, em 31/12/2026: passos 2, 3, 4, 8, 9, 10 e 11 do roteiro. Testes da 1.1.0 no teste manual: passo 23 passou (localhost, SQL Server 2025); 57 e 58 só o restore passou (Profiler só em simulação); 1 a 3 passaram fora da máquina, sem servidor; 107 só em simulação.*
 - [x] **1.4 Comparador: ambiente do servidor de destino.** Marcar também o ambiente do servidor de
   destino no Comparador e pedir o nome do banco antes de aplicar em Produção.
   - *Código pronto e revisado. Testado em servidor de verdade (localhost) em 31/12/2026: passos 100 a 106 e 108 do teste manual (`docs/planos/teste-manual.md`, arquivo local), e os passos 11, 37 e 86 repetidos depois deste item (o 86 só na escala de Windows usada pelo João). Ainda não testados: passo 107; passo 109 (precisa de outro servidor de verdade); outras escalas do Windows; passo 26 do roteiro no fim deste arquivo.*
@@ -120,7 +119,7 @@ usam dois bancos de teste, `AlvoA` e `AlvoB`, com `dbo.TabelaAlvo` em cada um (g
    e o erro com o número de linha certo. Embaixo do erro, "Como arrumar"; com o nome de uma tabela ou
    coluna quase certo (`Pedidoo`), ele sugere o nome correto.
 2. [x] Criar `#t` numa execução e ler em outra, na mesma aba: a tabela continua lá.
-3. `USE outro_banco`: a lista "Banco" e o painel de objetos acompanham.
+3. [x] `USE outro_banco`: a lista "Banco" e o painel de objetos acompanham.
 4. [x] `SELECT` numa tabela com mais de 1.000 linhas: para no limite e avisa.
 5. `WAITFOR DELAY '00:01:00'` e **Cancelar**: para em até um ou dois segundos.
 6. Marcar **Executar em transação**, fazer um `UPDATE` com `WHERE`, conferir e **Desfazer**: o valor volta.
