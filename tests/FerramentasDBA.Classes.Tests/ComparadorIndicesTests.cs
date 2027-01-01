@@ -57,6 +57,34 @@ public class ComparadorIndicesTests
         Assert.Equal("dbo.Cmp / IX_Desc", Assert.Single(plano.Recusados).Item);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ChaveSequencial_EmServidorSemAOpcao_RecusaSoEsseIndice_NosDoisSentidos(bool origemParaDestino)
+    {
+        var comOpcao = Indice("IX_Seq") with { OtimizarChaveSequencial = true };
+        var comum = Indice("IX_A") with { FillFactor = 80 };
+        var fontes = new[] { comOpcao, comum };
+        var linhas = origemParaDestino
+            ? new[] { Linha(comOpcao, null), Linha(comum, null) }
+            : new[] { Linha(null, comOpcao), Linha(null, comum) };
+        var nenhum = Array.Empty<DefinicaoIndice>();
+
+        AplicacaoComparadorDto Plano(bool aceita) => Modulo_Comparador.PlanejarIndices(
+            linhas, origemParaDestino ? fontes : nenhum, origemParaDestino ? nenhum : fontes, 0, new[] { "PRIMARY" },
+            new[] { ("dbo", "Cmp", "PRIMARY", false, (string?)"NONE") }, origemParaDestino, aceita);
+
+        var semOpcao = Plano(false);
+        Assert.Equal(ScriptIndice.MontarRecriacao(comum), semOpcao.Lote);
+        var recusado = Assert.Single(semOpcao.Recusados);
+        Assert.Equal("dbo.Cmp / IX_Seq", recusado.Item);
+        Assert.Contains("OPTIMIZE_FOR_SEQUENTIAL_KEY", recusado.Motivos.Single());
+
+        var comSuporte = Plano(true);
+        Assert.Empty(comSuporte.Recusados);
+        Assert.Contains("OPTIMIZE_FOR_SEQUENTIAL_KEY = ON", comSuporte.Lote);
+    }
+
     [Fact]
     public void SoNoLadoAlterado_EhContadoESemComando()
     {

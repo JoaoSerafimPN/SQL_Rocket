@@ -184,8 +184,10 @@ public static class ScriptIndice
     /// </summary>
     /// <param name="indicesDaTabelaNoAlvo">Todos os índices da tabela no lado alterado, inclusive chaves e restrições.</param>
     /// <param name="espacosDoAlvo">Nomes dos filegroups e esquemas de partição do lado alterado.</param>
+    /// <param name="alvoAceitaChaveSequencial">O servidor alterado tem OPTIMIZE_FOR_SEQUENTIAL_KEY (SQL Server 2019+ e Azure SQL).</param>
     public static List<string> MotivosParaAplicar(
-        DefinicaoIndice fonte, IReadOnlyList<DefinicaoIndice> indicesDaTabelaNoAlvo, IEnumerable<string> espacosDoAlvo)
+        DefinicaoIndice fonte, IReadOnlyList<DefinicaoIndice> indicesDaTabelaNoAlvo, IEnumerable<string> espacosDoAlvo,
+        bool alvoAceitaChaveSequencial = true)
     {
         static bool MesmoNome(DefinicaoIndice a, DefinicaoIndice b) => string.Equals(a.Nome, b.Nome, StringComparison.OrdinalIgnoreCase);
 
@@ -201,6 +203,11 @@ public static class ScriptIndice
         if (fonte.TemDescricao)
         {
             motivos.Add("no lado copiado, tem descrição (propriedade estendida), que não seria copiada");
+        }
+
+        if (fonte.OtimizarChaveSequencial && !alvoAceitaChaveSequencial)
+        {
+            motivos.Add("no lado alterado, o servidor não aceita OPTIMIZE_FOR_SEQUENTIAL_KEY, usada no lado copiado (existe a partir do SQL Server 2019 e no Azure SQL)");
         }
 
         var atual = indicesDaTabelaNoAlvo.FirstOrDefault(i => MesmoNome(i, fonte));

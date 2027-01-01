@@ -132,6 +132,10 @@ public class Modulo_Comparador
             : await AbrirNoBancoAsync(conexaoOrigem, bancoOrigem, ct);
 
         var fillFactorPadrao = await Modulo_Indices.LerFillFactorPadraoAsync(alvo, ct);
+        // Pergunta pela coluna, e não pela versão: o Azure SQL tem a opção e informa versão 12.
+        var aceitaChaveSequencial = (await Modulo_Indices.LerLinhasAsync(alvo,
+            "SELECT 1 AS existe_ FROM sys.all_columns " +
+            "WHERE object_id = OBJECT_ID(N'sys.indexes') AND name = N'optimize_for_sequential_key';", ct)).Count > 0;
         var espacos = (await Modulo_Indices.LerLinhasAsync(alvo, "SELECT name FROM sys.data_spaces;", ct))
             .Select(l => (string)l["name"]!).ToList();
         // Onde e como está cada tabela hoje (heap ou clustered): criar um clustered noutro lugar a move,
@@ -145,7 +149,8 @@ public class Modulo_Comparador
             .Select(l => ((string)l["esquema_"]!, (string)l["tabela_"]!, (string)l["espaco_"]!,
                 ((string)l["tipo_espaco_"]!).Trim() == "PS", (string?)l["compressao_"])).ToList();
 
-        return PlanejarIndices(linhas, indicesOrigem, indicesDestino, fillFactorPadrao, espacos, locais, origemParaDestino);
+        return PlanejarIndices(
+            linhas, indicesOrigem, indicesDestino, fillFactorPadrao, espacos, locais, origemParaDestino, aceitaChaveSequencial);
     }
 
     /// <summary>
@@ -165,7 +170,8 @@ public class Modulo_Comparador
         int fillFactorPadraoAlvo,
         IReadOnlyCollection<string> espacosAlvo,
         IReadOnlyList<(string Esquema, string Tabela, string Espaco, bool Particionada, string? Compressao)> locaisAlvo,
-        bool origemParaDestino)
+        bool origemParaDestino,
+        bool alvoAceitaChaveSequencial = true)
     {
         var origem = MapaDeIndices(indicesOrigem, "de origem");
         var destino = MapaDeIndices(indicesDestino, "de destino");
@@ -210,7 +216,7 @@ public class Modulo_Comparador
 
             var item = $"{fonte.Esquema}.{fonte.Tabela} / {fonte.Nome}";
             var daTabela = indicesAlvo.Where(i => Mesmo(i.Esquema, fonte.Esquema) && Mesmo(i.Tabela, fonte.Tabela)).ToList();
-            var motivos = ScriptIndice.MotivosParaAplicar(fonte, daTabela, espacosAlvo);
+            var motivos = ScriptIndice.MotivosParaAplicar(fonte, daTabela, espacosAlvo, alvoAceitaChaveSequencial);
             var local = locaisAlvo.FirstOrDefault(l => Mesmo(l.Esquema, fonte.Esquema) && Mesmo(l.Tabela, fonte.Tabela));
             if (fonte.EhClustered && local.Particionada)
             {

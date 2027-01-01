@@ -287,7 +287,8 @@ para ocupar a largura toda acima do menu lateral. Nos outros ambientes não apar
   - Comparador de Índices: aplicar um clustered leva a compressão dele para a tabela inteira. A pergunta avisa quando isso tira ou muda a compressão, e cita até cinco tabelas de cada caso.
   - Confirmação fora de Produção: é a caixa de mensagem do Windows, que não rola. Uma pergunta muito longa (dezenas de avisos) pode passar da tela.
   - As faixas de partição não são comparadas.
-  - Tabela que não existe no lado alterado, ou opção que a versão dele não conhece, é recusada pelo SQL Server, e a transação inteira volta.
+  - Comparador de Índices: índice com `OPTIMIZE_FOR_SEQUENTIAL_KEY` é recusado antes da pergunta quando o lado alterado não tem a opção (anterior ao SQL Server 2019); os outros índices continuam podendo ser aplicados.
+  - Tabela que não existe no lado alterado, ou outra opção que a versão dele não conhece, é recusada pelo SQL Server, e a transação inteira volta.
   - No Comparador de Banco de dados, esquema que não existe no lado alterado, collation que a versão dele não conhece ou coluna presa a chave, índice ou `CHECK`: o SQL Server recusa, e a transação inteira volta. Opções da tabela (compressão, em memória, temporal) não são comparadas nem copiadas.
   - Se alguém mudar uma coluna entre a última conferência e o comando (segundos), vale a definição lida.
   - Resultado de consulta que termina enquanto outra tela está aberta pode, raramente, abrir uma dica do teclado. Ela fecha na próxima troca de página.
