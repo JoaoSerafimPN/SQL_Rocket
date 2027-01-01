@@ -7605,6 +7605,9 @@ public partial class Menu_Raiz : Form
     {
         lblTituloPagina.Text = "Collation > Collation Manager";
 
+        // Copiado por valor: diz se o usuário saiu desta tela (os controles não são descartados).
+        var tokenPagina = TokenPaginaAtiva;
+
         var cartao = CriarCartao();
 
         var layout = new TableLayoutPanel
@@ -8092,19 +8095,40 @@ public partial class Menu_Raiz : Form
             }
         }
 
-        // Para a pergunta das duas trocas de collation. Lido = false: a leitura falhou e nada é feito.
-        async Task<(bool Lido, string Aviso)> LerAvisoDeAmostraDaCollationAsync(string banco, string? tabela)
+        // Lê o aviso e só então faz a pergunta das duas trocas de collation. Os botões de ação
+        // ficam desligados enquanto isso: um segundo clique abriria outra pergunta e a troca
+        // poderia rodar duas vezes ao mesmo tempo. Falso: nada é feito.
+        async Task<bool> LerAvisoEPerguntarAsync(string banco, string novaCollation, string? tabela, Func<string, bool> perguntar)
         {
+            // Só os que estavam ligados: um botão com a própria troca em andamento continua desligado.
+            var travados = new[] { btnMudarBanco, btnMudarColunas, btnMudarColunaSelecionada }.Where(b => b.Enabled).ToList();
+            travados.ForEach(b => b.Enabled = false);
             try
             {
-                var aviso = await _moduloIndices.LerAvisoDeAmostraAsync(banco, tabela);
-                return (true, aviso is null ? string.Empty : $"Atenção: {aviso}\n\n");
+                string? aviso;
+                try
+                {
+                    aviso = await _moduloIndices.LerAvisoDeAmostraAsync(banco, tabela);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, $"Nada foi alterado.\n\n{ObterMensagemAmigavel(ex)}",
+                        "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return false;
+                }
+
+                // Durante a leitura a tela pode ter sido fechada ou a escolha pode ter mudado.
+                if (tokenPagina.IsCancellationRequested || lstStatus.IsDisposed || cmbBancoAlvo.SelectedItem as string != banco
+                    || cmbCollationAlvo.SelectedItem as string != novaCollation)
+                {
+                    return false;
+                }
+
+                return perguntar(aviso is null ? string.Empty : $"Atenção: {aviso}\n\n");
             }
-            catch (Exception ex)
+            finally
             {
-                MessageBox.Show(this, $"Nada foi alterado.\n\n{ObterMensagemAmigavel(ex)}",
-                    "SQL Rocket", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return (false, string.Empty);
+                travados.ForEach(b => b.Enabled = true);
             }
         }
 
@@ -8125,13 +8149,8 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
-            var (lido, avisoAmostra) = await LerAvisoDeAmostraDaCollationAsync(banco, null);
-            if (!lido)
-            {
-                return;
-            }
-
-            if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
+            if (!await LerAvisoEPerguntarAsync(banco, novaCollation, null, avisoAmostra => ConfirmacaoDestrutiva.Confirmar(
+                this, _conectarSql.ConfiguracaoAtual, banco,
                 "Mudar a collation das colunas\n\n" +
                 $"Esta operação deixará o banco de dados \"{banco}\" OFFLINE para os usuários enquanto for executada " +
                 $"e vai tentar alterar a collation de TODAS as colunas de texto do banco para \"{novaCollation}\" " +
@@ -8141,7 +8160,7 @@ public partial class Menu_Raiz : Form
                 avisoAmostra +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado da operação e a lista de colunas que não puderam ser alteradas.\n\n" +
                 "Deseja continuar?",
-                "Confirmar alteração de collation"))
+                "Confirmar alteração de collation")))
             {
                 return;
             }
@@ -8240,14 +8259,9 @@ public partial class Menu_Raiz : Form
                 return;
             }
 
-            var (lido, avisoAmostra) = await LerAvisoDeAmostraDaCollationAsync(banco,
-                $"[{IdentificadorSql.EscaparColchetes(esquema)}].[{IdentificadorSql.EscaparColchetes(tabela)}]");
-            if (!lido)
-            {
-                return;
-            }
-
-            if (!ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
+            if (!await LerAvisoEPerguntarAsync(banco, novaCollation,
+                $"[{IdentificadorSql.EscaparColchetes(esquema)}].[{IdentificadorSql.EscaparColchetes(tabela)}]",
+                avisoAmostra => ConfirmacaoDestrutiva.Confirmar(this, _conectarSql.ConfiguracaoAtual, banco,
                 "Mudar a collation da coluna selecionada\n\n" +
                 $"Esta operação altera só a coluna [{esquema}].[{tabela}].[{coluna}] do banco \"{banco}\" para a collation \"{novaCollation}\" " +
                 "(removendo e recriando automaticamente o(s) índice(s) que dependerem dela, se houver) — as demais " +
@@ -8257,7 +8271,7 @@ public partial class Menu_Raiz : Form
                 avisoAmostra +
                 "Ao final, será gerado um arquivo de log (.txt) com o resultado.\n\n" +
                 "Deseja continuar?",
-                "Confirmar alteração de collation")
+                "Confirmar alteração de collation"))
                 // A tela pode ter mudado com a confirmação aberta.
                 || !AlvoConfere(carga.Carregado, carga.Selecionado))
             {
