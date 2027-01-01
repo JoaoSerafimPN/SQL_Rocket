@@ -33,6 +33,16 @@ public class ModuloAdminTests
         Assert.Equal(esperado, Modulo_Admin.SuportaCompressaoDeBackup(edicao));
     }
 
+    /// <summary>Valores de "File Exists" e "File is a Directory" do xp_fileexist.</summary>
+    [Theory]
+    [InlineData(0, 1, true, true)]   // pasta que existe
+    [InlineData(1, 0, true, false)]  // arquivo que existe
+    [InlineData(0, 0, false, false)] // caminho que não existe: o aviso continua
+    public void InterpretarCaminho_PastaContaComoExistente(int arquivo, int diretorio, bool existe, bool ehDiretorio)
+    {
+        Assert.Equal((existe, ehDiretorio), Modulo_Admin.InterpretarCaminho(arquivo, diretorio));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("  ")]

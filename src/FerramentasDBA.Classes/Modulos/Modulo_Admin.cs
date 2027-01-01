@@ -219,15 +219,22 @@ public class Modulo_Admin
 
             var idxArquivoExiste = leitor.GetOrdinal("File Exists");
             var idxEhDiretorio = leitor.GetOrdinal("File is a Directory");
-            var existe = Convert.ToInt32(leitor.GetValue(idxArquivoExiste)) == 1;
-            var ehDiretorio = Convert.ToInt32(leitor.GetValue(idxEhDiretorio)) == 1;
-            return (existe, ehDiretorio);
+            return InterpretarCaminho(
+                Convert.ToInt32(leitor.GetValue(idxArquivoExiste)),
+                Convert.ToInt32(leitor.GetValue(idxEhDiretorio)));
         }
         catch
         {
             return null;
         }
     }
+
+    /// <summary>
+    /// Lê as colunas de <c>xp_fileexist</c>. Para pasta, o servidor devolve
+    /// "File Exists" = 0 e "File is a Directory" = 1.
+    /// </summary>
+    public static (bool Existe, bool EhDiretorio) InterpretarCaminho(int arquivoExiste, int ehDiretorio) =>
+        (arquivoExiste == 1 || ehDiretorio == 1, ehDiretorio == 1);
 
     /// <summary>
     /// Executa um BACKUP DATABASE FULL para o banco informado e, opcionalmente,
