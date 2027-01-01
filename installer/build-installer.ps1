@@ -106,11 +106,17 @@ if (Test-Path $publishDir) {
 }
 
 Write-Host "Publicando FerramentasDBA.UI (self-contained, win-x64, Release)..." -ForegroundColor Cyan
-dotnet publish src\FerramentasDBA.UI\FerramentasDBA.UI.csproj `
-    --configuration Release `
-    --runtime win-x64 `
-    --self-contained true `
-    --output $publishDir
+# ContinuousIntegrationBuild troca o caminho da pasta do projeto por "/_/" nas
+# .dll e .pdb. Mudar essa opção não faz o MSBuild recompilar o que já está
+# compilado, por isso o "build --no-incremental" antes do publish.
+$opcoesBuild = "--configuration", "Release", "--runtime", "win-x64", "--self-contained", "true", "-p:ContinuousIntegrationBuild=true"
+dotnet build src\FerramentasDBA.UI\FerramentasDBA.UI.csproj @opcoesBuild --no-incremental
+
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet build falhou — corrija os erros de compilação acima antes de gerar o instalador."
+}
+
+dotnet publish src\FerramentasDBA.UI\FerramentasDBA.UI.csproj @opcoesBuild --output $publishDir
 
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish falhou — corrija os erros de compilação acima antes de gerar o instalador."
@@ -125,6 +131,38 @@ if ($LASTEXITCODE -ne 0) {
 $exePublicado = Join-Path $publishDir "FerramentasDBA.UI.exe"
 if (-not (Test-Path $exePublicado)) {
     throw "O dotnet publish terminou sem erro, mas '$exePublicado' não existe. Confira acima se o publish realmente rodou (ex.: mensagens de aviso do dotnet) antes de gerar o instalador."
+}
+
+# O instalador é público: nenhum arquivo publicado pode levar o caminho da
+# pasta do projeto nem o nome do usuário do Windows. Procura os bytes em UTF-8 e
+# em UTF-16, em qualquer posição, sem diferenciar maiúsculas.
+function Assert-SemDadosDaMaquina([string]$pasta, [hashtable]$proibidos) {
+    # Latin-1: um caractere por byte, então dá para procurar bytes com IndexOf.
+    $bytes = [Text.Encoding]::GetEncoding(28591)
+    $achados = @()
+    foreach ($arquivo in Get-ChildItem $pasta -Recurse -File) {
+        $conteudo = $bytes.GetString([IO.File]::ReadAllBytes($arquivo.FullName))
+        foreach ($item in $proibidos.GetEnumerator()) {
+            foreach ($codificacao in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) {
+                $procurado = $bytes.GetString($codificacao.GetBytes($item.Value))
+                if ($conteudo.IndexOf($procurado, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                    $achados += "  $($arquivo.Name): $($item.Key)"
+                    break
+                }
+            }
+        }
+    }
+    if ($achados.Count -gt 0) {
+        throw "Os arquivos publicados têm dados desta máquina; o instalador não foi gerado:`n$($achados -join "`n")"
+    }
+}
+
+$pastaDoProjeto = Split-Path $PSScriptRoot -Parent
+Write-Host "Conferindo os arquivos publicados..." -ForegroundColor Cyan
+Assert-SemDadosDaMaquina $publishDir @{
+    "caminho da pasta do projeto"            = $pastaDoProjeto
+    "caminho da pasta do projeto (com /)"    = $pastaDoProjeto.Replace('\', '/')
+    "nome do usuário do Windows"             = $env:USERNAME
 }
 
 # 3) Compila o instalador a partir do Product.wxs.

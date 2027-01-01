@@ -43,6 +43,10 @@ A partir da raiz do repositório:
 Os instaladores finais ficam em `installer\output\SQLRocket-Setup-1.1.0.msi` e
 `installer\output\SQLRocket-Setup-1.1.0.exe`.
 
+Antes de montar o instalador, o script confere todos os arquivos publicados e para com erro se algum
+tiver o caminho da pasta do projeto ou o nome do usuário do Windows. O caminho sai das `.dll` e `.pdb`
+com a opção `ContinuousIntegrationBuild`, que precisa da pasta ser um repositório git (o clone já é).
+
 ## Como publicar uma nova versão
 
 1. Edite `<Version>` dentro de `installer\Product.wxs` (ex.: `1.1.0`) — é o
