@@ -2954,6 +2954,8 @@ public partial class Menu_Raiz : Form
                 (string.IsNullOrWhiteSpace(tabela)
                     ? "Confirma a atualização de estatísticas (WITH FULLSCAN) de TODAS as tabelas do banco?"
                     : $"Confirma a atualização de estatísticas (WITH FULLSCAN) da tabela \"{tabela}\"?") +
+                "\n\nAtenção: a atualização pode desfazer a amostra fixa e a opção de não recalcular sozinha " +
+                "(NORECOMPUTE) das estatísticas que usam essas opções." +
                 "\n\nAtenção: esse procedimento pode travar o banco de dados (bloqueios/locks nas tabelas) " +
                 "durante a execução e pode levar bastante tempo.",
                 "Confirmar Atualização de Estatísticas",

@@ -59,6 +59,9 @@ docs/ROADMAP.md". O arquiteto (Opus) escreve o plano e espera a sua aprovação;
   - Telas: Backup > Full; Índice (Fragmentação, Nunca utilizados, Sugeridos e Mais utilizados); Desempenho
     > Top 25; Manutenção > Limpeza de Arquivos; Comparador (Índices, Banco de dados); Collation; Usuários
     (abas de usuários e de permissões).
+- [ ] **1.8 "Atualizar Estatísticas" preservar a amostra fixa e o `NORECOMPUTE` (versão 1.1.1).** Hoje o
+  `UPDATE STATISTICS ... WITH FULLSCAN` pode desfazer as duas opções; a 1.1.0 só avisa na pergunta.
+  - Ler cada estatística e montar o comando mantendo a opção que ela já tem, com teste próprio.
 
 ## Etapa 2 — Editor de consultas, segunda parte
 
