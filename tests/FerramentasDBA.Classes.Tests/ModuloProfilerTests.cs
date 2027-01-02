@@ -237,19 +237,19 @@ public class ModuloProfilerTests
     {
         var eventos = new[]
         {
-            Evento("SQL:BatchCompleted", aplicativo: "ERP", texto: "SELECT * FROM VD_PEDIDOS"),
-            Evento("SQL:BatchCompleted", aplicativo: "ERP", texto: "UPDATE VD_ITENS SET x = 1"),
+            Evento("SQL:BatchCompleted", aplicativo: "ERP", texto: "SELECT * FROM Pedidos"),
+            Evento("SQL:BatchCompleted", aplicativo: "ERP", texto: "UPDATE Estoque SET x = 1"),
             Evento("Audit Login", aplicativo: "ERP", texto: null),
         };
 
         var filtro = new ProfilerFiltroDto
         {
-            TextoContem = "vd_pedidos",
+            TextoContem = "pedidos",
             ExcluirConsultasDoProprioApp = false,
         };
 
         var unico = Assert.Single(Modulo_Profiler.FiltrarEventos(eventos, filtro));
-        Assert.Equal("SELECT * FROM VD_PEDIDOS", unico.TextData);
+        Assert.Equal("SELECT * FROM Pedidos", unico.TextData);
     }
 
     [Fact]

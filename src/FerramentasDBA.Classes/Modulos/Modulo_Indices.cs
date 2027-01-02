@@ -131,8 +131,8 @@ public class Modulo_Indices
             .ToList();
 
     /// <summary>
-    /// Reconstrói (REBUILD) um único índice. Parte da stored procedure de
-    /// referência do usuário (PROC_RECRIAORGANIZA_INDICE), executada pelo app, mas
+    /// Reconstrói (REBUILD) um único índice. Parte de uma stored procedure de
+    /// manutenção de índices usada como referência, executada pelo app, mas
     /// sem repetir todas as opções dela: PAD_INDEX e os dois bloqueios ficam
     /// gravados no índice e o Rebuild os mantém quando não são citados; o
     /// STATISTICS_NORECOMPUTE poderia voltar a OFF, então é lido antes e repetido.

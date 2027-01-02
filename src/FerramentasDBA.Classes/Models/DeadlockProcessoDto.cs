@@ -26,7 +26,7 @@ public sealed class DeadlockProcessoDto
     public bool EhVitima { get; set; }
 
     /// <summary>
-    /// Resumo tipo "SELECT de Pedidos"/"INSERT na VD_PEDIDOSSTATUS" — melhor
+    /// Resumo tipo "SELECT de Pedidos"/"INSERT na PedidosStatus" — melhor
     /// esforço, obtido com uma expressão regular simples sobre o texto do
     /// primeiro frame da executionStack (ou o inputbuf, se o frame não tiver
     /// texto inline). Não é um parser de T-SQL de verdade — comandos fora do
@@ -50,9 +50,9 @@ public sealed class DeadlockProcessoDto
     public string LoginName { get; set; } = string.Empty;
     public string ClientApp { get; set; } = string.Empty;
 
-    /// <summary>Ex.: "Lock de Leitura (S) na VD_PEDIDOS" — recurso que este processo já possuía (owner) quando o deadlock foi detectado. Vazio quando este processo não aparece como owner de nenhum recurso do deadlock.</summary>
+    /// <summary>Ex.: "Lock de Leitura (S) na Pedidos" — recurso que este processo já possuía (owner) quando o deadlock foi detectado. Vazio quando este processo não aparece como owner de nenhum recurso do deadlock.</summary>
     public string BloqueioRetidoDescricao { get; set; } = string.Empty;
 
-    /// <summary>Ex.: "Lock Exclusivo (X) na VD_PEDIDOSPLUS" — recurso que este processo estava esperando (waiter) quando o deadlock foi detectado.</summary>
+    /// <summary>Ex.: "Lock Exclusivo (X) na PedidosItens" — recurso que este processo estava esperando (waiter) quando o deadlock foi detectado.</summary>
     public string BloqueioSolicitadoDescricao { get; set; } = string.Empty;
 }

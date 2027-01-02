@@ -496,7 +496,7 @@ public class Modulo_Desempenho
     /// </summary>
     /// <remarks>
     /// O filtro comentado no script original
-    /// ("--where s.login_name = 'UserItaboaMateriais' and r.command is not null")
+    /// ("--where s.login_name = 'UserExemplo' and r.command is not null")
     /// não foi reativado aqui — em vez de um parâmetro de usuário fixo, a
     /// tela (Menu_Raiz.MostrarPaginaActiveMonitorLocal) traz TODAS as sessões
     /// e filtra por banco/usuário localmente (client-side), o que permite

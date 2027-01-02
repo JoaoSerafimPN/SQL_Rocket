@@ -41,19 +41,19 @@ public class ModuloDeadlockTests
                 <process-list>
                   <process id="process1" spid="53" hostname="MAQ-CAIXA" loginname="app_vendas" clientapp="ERP">
                     <executionStack>
-                      <frame procname="BancoExemplo.dbo.TR_VD_PEDIDOS_UPD">UPDATE VD_PEDIDOS SET status = 1</frame>
+                      <frame procname="BancoExemplo.dbo.TR_Pedidos_Upd">UPDATE Pedidos SET status = 1</frame>
                     </executionStack>
                     <inputbuf>EXEC dbo.GravaPedido</inputbuf>
                   </process>
                   <process id="process2" spid="71" hostname="MAQ-FISCAL" loginname="app_fiscal" clientapp="Integrador">
                     <executionStack>
-                      <frame procname="adhoc">SELECT * FROM VD_PEDIDOSPLUS</frame>
+                      <frame procname="adhoc">SELECT * FROM PedidosItens</frame>
                     </executionStack>
                     <inputbuf />
                   </process>
                 </process-list>
                 <resource-list>
-                  <keylock objectname="BancoExemplo.dbo.VD_PEDIDOS" mode="X">
+                  <keylock objectname="BancoExemplo.dbo.Pedidos" mode="X">
                     <owner-list>
                       <owner id="process2" mode="X" />
                     </owner-list>
@@ -79,7 +79,7 @@ public class ModuloDeadlockTests
         Assert.Equal(2, evento.QuantidadeProcessos);
         Assert.Equal("53, 71", evento.ResumoSpids);
         // O XML original fica guardado para conferência.
-        Assert.Contains("VD_PEDIDOS", evento.XmlBruto);
+        Assert.Contains("Pedidos", evento.XmlBruto);
     }
 
     [Fact]
@@ -105,11 +105,11 @@ public class ModuloDeadlockTests
         var vitima = evento.Processos.Single(p => p.Spid == "53");
         var vencedor = evento.Processos.Single(p => p.Spid == "71");
 
-        Assert.Equal("UPDATE na VD_PEDIDOS", vitima.OperacaoPrimaria);
+        Assert.Equal("UPDATE na Pedidos", vitima.OperacaoPrimaria);
         // Nome com "TR_" é tratado como gatilho (heurística por convenção).
-        Assert.Equal("Trigger TR_VD_PEDIDOS_UPD", vitima.GatilhoOuCodigo);
+        Assert.Equal("Trigger TR_Pedidos_Upd", vitima.GatilhoOuCodigo);
 
-        Assert.Equal("SELECT de VD_PEDIDOSPLUS", vencedor.OperacaoPrimaria);
+        Assert.Equal("SELECT de PedidosItens", vencedor.OperacaoPrimaria);
         Assert.Equal("Ad-hoc query (Consulta direta)", vencedor.GatilhoOuCodigo);
     }
 
@@ -122,13 +122,13 @@ public class ModuloDeadlockTests
         var vencedor = evento.Processos.Single(p => p.Spid == "71");
 
         // Quem aparece como <owner> do recurso está RETENDO o bloqueio.
-        Assert.Equal("Lock Exclusivo (X) na VD_PEDIDOS", vencedor.BloqueioRetidoDescricao);
+        Assert.Equal("Lock Exclusivo (X) na Pedidos", vencedor.BloqueioRetidoDescricao);
         Assert.Equal(string.Empty, vencedor.BloqueioSolicitadoDescricao);
 
         // Quem aparece como <waiter> está SOLICITANDO: vale o modo pedido
         // (<waiter mode="S">), não o que já está concedido no recurso
         // (<keylock mode="X">).
-        Assert.Equal("Lock de Leitura (S) na VD_PEDIDOS", vitima.BloqueioSolicitadoDescricao);
+        Assert.Equal("Lock de Leitura (S) na Pedidos", vitima.BloqueioSolicitadoDescricao);
         Assert.Equal(string.Empty, vitima.BloqueioRetidoDescricao);
     }
 
@@ -165,15 +165,15 @@ public class ModuloDeadlockTests
                 <process id="processA" spid="61" waitresource="KEY: 7:72057594043039744 (a1b2c3d4e5f6)"
                          lockMode="S" hostname="MAQ-CAIXA" loginname="app_vendas" clientapp="ERP">
                   <executionStack>
-                    <frame procname="adhoc">SELECT * FROM VD_PEDIDOS</frame>
+                    <frame procname="adhoc">SELECT * FROM Pedidos</frame>
                   </executionStack>
-                  <inputbuf>SELECT * FROM VD_PEDIDOS</inputbuf>
+                  <inputbuf>SELECT * FROM Pedidos</inputbuf>
                 </process>
               </blocked-process>
               <blocking-process>
                 <process id="processB" spid="62" hostname="MAQ-FISCAL" loginname="app_fiscal" clientapp="Integrador">
                   <executionStack>
-                    <frame procname="BancoExemplo.dbo.PR_ATUALIZA_PEDIDO">UPDATE VD_PEDIDOS SET status = 2</frame>
+                    <frame procname="BancoExemplo.dbo.usp_BaixaEstoque">UPDATE Pedidos SET status = 2</frame>
                   </executionStack>
                   <inputbuf />
                 </process>
@@ -195,7 +195,7 @@ public class ModuloDeadlockTests
         Assert.False(bloqueador.EhVitima);
         Assert.Equal("61", bloqueado.Spid);
         Assert.Equal("62", bloqueador.Spid);
-        Assert.Equal("Procedure PR_ATUALIZA_PEDIDO", bloqueador.GatilhoOuCodigo);
+        Assert.Equal("Procedure usp_BaixaEstoque", bloqueador.GatilhoOuCodigo);
     }
 
     [Fact]
@@ -205,12 +205,12 @@ public class ModuloDeadlockTests
             <blocked-process-report>
               <blocked-process>
                 <process id="processA" spid="61" waitresource="KEY: 7:72057594043039744 (a1b2c3d4e5f6)" lockMode="S">
-                  <inputbuf>SELECT * FROM VD_PEDIDOS</inputbuf>
+                  <inputbuf>SELECT * FROM Pedidos</inputbuf>
                 </process>
               </blocked-process>
               <blocking-process>
                 <process id="processB" spid="62">
-                  <inputbuf>UPDATE VD_PEDIDOS SET status = 2</inputbuf>
+                  <inputbuf>UPDATE Pedidos SET status = 2</inputbuf>
                 </process>
               </blocking-process>
             </blocked-process-report>
@@ -230,7 +230,7 @@ public class ModuloDeadlockTests
         Assert.Equal(string.Empty, bloqueador.BloqueioSolicitadoDescricao);
 
         // Sem <frame>, o resumo vem do inputbuf.
-        Assert.Equal("UPDATE na VD_PEDIDOS", bloqueador.OperacaoPrimaria);
+        Assert.Equal("UPDATE na Pedidos", bloqueador.OperacaoPrimaria);
     }
 
     [Fact]

@@ -486,13 +486,13 @@ public class Modulo_Deadlock
     /// Melhor esforço: identifica o verbo DML no início do comando e, com
     /// uma expressão regular específica do verbo, a tabela envolvida. Não é
     /// um parser de T-SQL de verdade — serve só para dar um resumo curto
-    /// como "SELECT de Pedidos" / "INSERT na VD_PEDIDOSSTATUS". Quando o
+    /// como "SELECT de Pedidos" / "INSERT na PedidosStatus". Quando o
     /// comando não casa com nenhum padrão reconhecido, cai de volta para a
     /// primeira linha do texto bruto (truncada).
     ///
     /// Antes de procurar o verbo, remove comentários <c>/* ... */</c> —
     /// comuns em <c>inputbuf</c> de aplicações que anotam a origem da
-    /// chamada logo no início (ex.: "/* TIPO_SOLICITANTE: ... */") — e uma
+    /// chamada logo no início (ex.: "/* ORIGEM: tela de pedidos */") — e uma
     /// eventual declaração de parâmetros entre parênteses no começo do
     /// texto (ex.: "(@p0 int, @p1 datetime)", de chamadas parametrizadas
     /// tipo <c>sp_executesql</c>). Sem isso, o comando de verdade nunca
@@ -556,7 +556,7 @@ public class Modulo_Deadlock
     /// <summary>
     /// Formata o bloqueio de UM processo sobre um recurso
     /// (keylock/objectlock/pagelock/ridlock/...), como "Lock de Leitura (S)
-    /// na VD_PEDIDOS". O modo vem do próprio &lt;owner&gt;/&lt;waiter&gt;: o
+    /// na Pedidos". O modo vem do próprio &lt;owner&gt;/&lt;waiter&gt;: o
     /// "mode" do recurso é o que já está concedido, e quem espera pode ter
     /// pedido outro. O do recurso só é usado quando falta no participante.
     /// </summary>
@@ -575,7 +575,7 @@ public class Modulo_Deadlock
 
     /// <summary>
     /// Remove colchetes e prefixo de esquema/banco de um nome de objeto do
-    /// SQL Server (ex.: "[BancoExemplo].[dbo].[VD_PEDIDOS]" → "VD_PEDIDOS"),
+    /// SQL Server (ex.: "[BancoExemplo].[dbo].[Pedidos]" → "Pedidos"),
     /// deixando só o último segmento — o que o usuário reconhece como "a
     /// tabela".
     /// </summary>
