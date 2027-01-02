@@ -1598,39 +1598,25 @@ public partial class Menu_Raiz : Form
         AtualizarVisibilidadeDestino();
 
         // ---- Rodapé: aplicar (selecionado / tudo, nos 2 sentidos) + status ----
-        var pnlAcoes = new Panel { Dock = DockStyle.Bottom, Height = 106, Padding = new Padding(0, 10, 0, 0) };
-
-        var lblAcaoSelecionado = new Label { Text = "Índice selecionado:", AutoSize = true, Location = new Point(0, 16), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
+        var lblAcaoSelecionado = new Label { Text = "Índice selecionado:", AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
         var btnAplicarSelOD = CriarBotaoAcao("Aplicar Origem → Destino");
-        btnAplicarSelOD.Location = new Point(200, 10);
-        btnAplicarSelOD.Size = new Size(200, 30);
         var btnAplicarSelDO = CriarBotaoAcao("Aplicar Destino → Origem");
-        btnAplicarSelDO.Location = new Point(410, 10);
-        btnAplicarSelDO.Size = new Size(200, 30);
 
-        var lblAcaoTudo = new Label { Text = "Todos os diferentes/ausentes:", AutoSize = true, Location = new Point(0, 58), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
+        var lblAcaoTudo = new Label { Text = "Todos os diferentes/ausentes:", AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
         var btnAplicarTudoOD = CriarBotaoAcao("Aplicar Tudo Origem → Destino");
-        btnAplicarTudoOD.Location = new Point(200, 52);
-        btnAplicarTudoOD.Size = new Size(200, 30);
         var btnAplicarTudoDO = CriarBotaoAcao("Aplicar Tudo Destino → Origem");
-        btnAplicarTudoDO.Location = new Point(410, 52);
-        btnAplicarTudoDO.Size = new Size(200, 30);
 
         var lblStatus = new Label
         {
-            Location = new Point(0, 88),
             AutoSize = true,
             Font = new Font("Segoe UI", 8.5F, FontStyle.Italic),
             ForeColor = CorTextoSecundario
         };
 
-        pnlAcoes.Controls.Add(lblAcaoSelecionado);
-        pnlAcoes.Controls.Add(btnAplicarSelOD);
-        pnlAcoes.Controls.Add(btnAplicarSelDO);
-        pnlAcoes.Controls.Add(lblAcaoTudo);
-        pnlAcoes.Controls.Add(btnAplicarTudoOD);
-        pnlAcoes.Controls.Add(btnAplicarTudoDO);
-        pnlAcoes.Controls.Add(lblStatus);
+        var pnlAcoes = CriarPainelAcoesComparador(
+            lblAcaoSelecionado, btnAplicarSelOD, btnAplicarSelDO,
+            lblAcaoTudo, btnAplicarTudoOD, btnAplicarTudoDO,
+            lblStatus);
 
         void SetBotoesAplicar(bool habilitado)
         {
@@ -2045,39 +2031,25 @@ public partial class Menu_Raiz : Form
         AtualizarVisibilidadeDestino();
 
         // ---- Rodapé: aplicar (selecionado / tudo, nos 2 sentidos) + status ----
-        var pnlAcoes = new Panel { Dock = DockStyle.Bottom, Height = 106, Padding = new Padding(0, 10, 0, 0) };
-
-        var lblAcaoSelecionado = new Label { Text = "Coluna selecionada:", AutoSize = true, Location = new Point(0, 16), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
+        var lblAcaoSelecionado = new Label { Text = "Coluna selecionada:", AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
         var btnAplicarSelOD = CriarBotaoAcao("Aplicar Origem → Destino");
-        btnAplicarSelOD.Location = new Point(200, 10);
-        btnAplicarSelOD.Size = new Size(200, 30);
         var btnAplicarSelDO = CriarBotaoAcao("Aplicar Destino → Origem");
-        btnAplicarSelDO.Location = new Point(410, 10);
-        btnAplicarSelDO.Size = new Size(200, 30);
 
-        var lblAcaoTudo = new Label { Text = "Todas as diferentes/ausentes:", AutoSize = true, Location = new Point(0, 58), Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
+        var lblAcaoTudo = new Label { Text = "Todas as diferentes/ausentes:", AutoSize = true, Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = CorTitulo };
         var btnAplicarTudoOD = CriarBotaoAcao("Aplicar Tudo Origem → Destino");
-        btnAplicarTudoOD.Location = new Point(200, 52);
-        btnAplicarTudoOD.Size = new Size(200, 30);
         var btnAplicarTudoDO = CriarBotaoAcao("Aplicar Tudo Destino → Origem");
-        btnAplicarTudoDO.Location = new Point(410, 52);
-        btnAplicarTudoDO.Size = new Size(200, 30);
 
         var lblStatus = new Label
         {
-            Location = new Point(0, 88),
             AutoSize = true,
             Font = new Font("Segoe UI", 8.5F, FontStyle.Italic),
             ForeColor = CorTextoSecundario
         };
 
-        pnlAcoes.Controls.Add(lblAcaoSelecionado);
-        pnlAcoes.Controls.Add(btnAplicarSelOD);
-        pnlAcoes.Controls.Add(btnAplicarSelDO);
-        pnlAcoes.Controls.Add(lblAcaoTudo);
-        pnlAcoes.Controls.Add(btnAplicarTudoOD);
-        pnlAcoes.Controls.Add(btnAplicarTudoDO);
-        pnlAcoes.Controls.Add(lblStatus);
+        var pnlAcoes = CriarPainelAcoesComparador(
+            lblAcaoSelecionado, btnAplicarSelOD, btnAplicarSelDO,
+            lblAcaoTudo, btnAplicarTudoOD, btnAplicarTudoDO,
+            lblStatus);
 
         void SetBotoesAplicar(bool habilitado)
         {
@@ -11008,6 +10980,56 @@ public partial class Menu_Raiz : Form
         BorderStyle = BorderStyle.FixedSingle,
         AutoScroll = true
     };
+
+    /// <summary>
+    /// Rodapé dos dois "Comparadores": "selecionado" e "tudo", um por linha,
+    /// e o status embaixo. Botões e colunas crescem com o texto, porque a
+    /// fonte cresce com a escala do Windows (125%, 150%) e posição fixa em
+    /// pixels cortava o texto.
+    /// </summary>
+    private static TableLayoutPanel CriarPainelAcoesComparador(
+        Label rotuloSelecionado, Button selecionadoOD, Button selecionadoDO,
+        Label rotuloTudo, Button tudoOD, Button tudoDO,
+        Label status)
+    {
+        // A 4ª coluna fica com a sobra: um status longo não alarga as outras.
+        var painel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            AutoSize = true,
+            ColumnCount = 4,
+            Padding = new Padding(0, 10, 0, 0)
+        };
+        painel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        painel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        painel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        painel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        Label[] rotulos = [rotuloSelecionado, rotuloTudo];
+        Button[][] botoes = [[selecionadoOD, selecionadoDO], [tudoOD, tudoDO]];
+        for (var linha = 0; linha < 2; linha++)
+        {
+            rotulos[linha].Anchor = AnchorStyles.Left;
+            rotulos[linha].Margin = new Padding(0, 0, 12, 8);
+            painel.Controls.Add(rotulos[linha], 0, linha);
+
+            for (var coluna = 0; coluna < 2; coluna++)
+            {
+                var botao = botoes[linha][coluna];
+                botao.MinimumSize = new Size(200, 30);
+                botao.Size = botao.MinimumSize;
+                botao.AutoSize = true;
+                botao.Anchor = AnchorStyles.Left | AnchorStyles.Right; // os dois da coluna com a mesma largura
+                botao.Margin = new Padding(0, 0, 10, 8);
+                painel.Controls.Add(botao, coluna + 1, linha);
+            }
+        }
+
+        status.Margin = new Padding(0);
+        painel.Controls.Add(status, 0, 2);
+        painel.SetColumnSpan(status, 4);
+        return painel;
+    }
 
     private static Button CriarBotaoAcao(string texto) => new()
     {
