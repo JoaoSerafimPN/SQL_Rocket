@@ -903,7 +903,7 @@ public class Modulo_Admin
     /// de 5 mil linhas, praticamente todas irrelevantes para um app em
     /// português/Brasil; o filtro pode ser removido/ajustado se um dia for
     /// preciso trabalhar com outra família de collation). Usado para
-    /// popular o combo "Collation (default-PWI)" — a collation de destino
+    /// popular o combo "Collation de destino" — a collation de destino
     /// das 3 ações da tela "Collation &gt; Collation Manager".
     /// </summary>
     public async Task<List<string>> ObterCollationsServidorAsync(CancellationToken ct = default)

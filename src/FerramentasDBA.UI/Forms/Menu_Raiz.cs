@@ -7628,10 +7628,10 @@ public partial class Menu_Raiz : Form
         // diferente de SQL_Latin1_General_CP1_CI_AI").
         const string CollationPadrao = "SQL_Latin1_General_CP1_CI_AI";
 
-        // Collation "default" da PWI — pré-selecionada no combo de
+        // Collation de destino padrão — pré-selecionada no combo de
         // collation de destino (à direita) quando presente na lista
         // retornada por ObterCollationsServidorAsync.
-        const string CollationDefaultPwi = "Latin1_General_CI_AI";
+        const string CollationDestinoPadrao = "Latin1_General_CI_AI";
 
         // Detalhe por coluna da última consulta (script "VISÃO
         // COMPARATIVA") — mantido aqui para reaproveitar sem consultar de
@@ -7860,16 +7860,14 @@ public partial class Menu_Raiz : Form
         pnlAvisoOffline.Controls.Add(lblAvisoOffline);
         flowDireita.Controls.Add(pnlAvisoOffline);
 
-        // Pedido do usuário: "colocar uma Box para selecionar as collation
-        // do SQL Server ... a que está marcada [como] Default PWI" — antes
-        // era um texto fixo ("Collation (default-PWI): LATIN1_GENERAL_CI_AI"),
-        // agora um combo com a lista real do servidor (ObterCollationsServidorAsync),
-        // pré-selecionado na collation padrão da PWI. É a collation usada
-        // pelos 3 botões de ação abaixo.
+        // Pedido do usuário: uma caixa para escolher a collation de destino,
+        // com a lista real do servidor (ObterCollationsServidorAsync) e a
+        // padrão já selecionada. É a collation usada pelos 3 botões de ação
+        // abaixo.
         var linhaCollationAlvo = new Panel { Width = 400, Height = 30, Margin = new Padding(0, 0, 0, 12) };
         var lblCollationAlvoRotulo = new Label
         {
-            Text = "Collation (default-PWI)",
+            Text = "Collation de destino",
             AutoSize = true,
             Location = new Point(0, 7),
             Font = new Font("Segoe UI", 9F),
@@ -8450,7 +8448,7 @@ public partial class Menu_Raiz : Form
         }
 
         // Carrega o combo de collation de destino com a lista real do
-        // servidor, pré-selecionando a collation padrão da PWI.
+        // servidor, pré-selecionando a collation de destino padrão.
         async Task CarregarCollationsServidorAsync()
         {
             try
@@ -8462,7 +8460,7 @@ public partial class Menu_Raiz : Form
                 var indicePadrao = -1;
                 for (var i = 0; i < cmbCollationAlvo.Items.Count; i++)
                 {
-                    if (string.Equals(cmbCollationAlvo.Items[i] as string, CollationDefaultPwi, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(cmbCollationAlvo.Items[i] as string, CollationDestinoPadrao, StringComparison.OrdinalIgnoreCase))
                     {
                         indicePadrao = i;
                         break;

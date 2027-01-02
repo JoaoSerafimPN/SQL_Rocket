@@ -575,7 +575,7 @@ public class Modulo_Deadlock
 
     /// <summary>
     /// Remove colchetes e prefixo de esquema/banco de um nome de objeto do
-    /// SQL Server (ex.: "[CloudADM].[dbo].[VD_PEDIDOS]" → "VD_PEDIDOS"),
+    /// SQL Server (ex.: "[BancoExemplo].[dbo].[VD_PEDIDOS]" → "VD_PEDIDOS"),
     /// deixando só o último segmento — o que o usuário reconhece como "a
     /// tabela".
     /// </summary>

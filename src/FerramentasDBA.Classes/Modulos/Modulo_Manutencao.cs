@@ -75,7 +75,7 @@ public class Modulo_Manutencao
     /// <summary>
     /// Reduz o(s) arquivo(s) de log (LDF) do banco selecionado — mesma
     /// técnica do script fornecido pelo usuário (baseado no ambiente
-    /// CloudADM): alternar o Recovery Model para SIMPLE antes do
+    /// BancoExemplo): alternar o Recovery Model para SIMPLE antes do
     /// DBCC SHRINKFILE(..., 0, TRUNCATEONLY) e voltar ao modelo original
     /// depois, forma padrão de truncar um log que cresceu demais mesmo com
     /// backups de log pendentes (o TRUNCATEONLY já assume que o espaço
@@ -88,7 +88,7 @@ public class Modulo_Manutencao
     /// fim — dentro de um try/finally, então mesmo se o SHRINKFILE falhar
     /// (ou a operação for cancelada) o Recovery Model original é restaurado
     /// antes de sair. Isso faz o método funcionar em qualquer banco (Simple,
-    /// Bulk-Logged ou Full), não só em bancos Full como o CloudADM do script
+    /// Bulk-Logged ou Full), não só em bancos Full como o BancoExemplo do script
     /// original — e evita o risco de "esquecer" o banco em Simple, que
     /// quebra a cadeia de backups de log até o próximo backup Full.
     /// </summary>
@@ -213,7 +213,7 @@ public class Modulo_Manutencao
     /// <summary>
     /// Executa DBCC SHRINKDATABASE no banco selecionado (todos os arquivos
     /// de dados e log de uma vez) — mesmo comando do script fornecido pelo
-    /// usuário (<c>DBCC SHRINKDATABASE(N'CloudADM')</c>), aqui com o nome do
+    /// usuário (<c>DBCC SHRINKDATABASE(N'BancoExemplo')</c>), aqui com o nome do
     /// banco lido da própria conexão em vez de fixo.
     /// </summary>
     public async Task ExecutarShrinkBancoAsync(string? nomeBanco, IProgress<string>? mensagens, CancellationToken ct = default)

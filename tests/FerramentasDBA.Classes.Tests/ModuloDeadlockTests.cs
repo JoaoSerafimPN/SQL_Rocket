@@ -41,7 +41,7 @@ public class ModuloDeadlockTests
                 <process-list>
                   <process id="process1" spid="53" hostname="MAQ-CAIXA" loginname="app_vendas" clientapp="ERP">
                     <executionStack>
-                      <frame procname="CloudADM.dbo.TR_VD_PEDIDOS_UPD">UPDATE VD_PEDIDOS SET status = 1</frame>
+                      <frame procname="BancoExemplo.dbo.TR_VD_PEDIDOS_UPD">UPDATE VD_PEDIDOS SET status = 1</frame>
                     </executionStack>
                     <inputbuf>EXEC dbo.GravaPedido</inputbuf>
                   </process>
@@ -53,7 +53,7 @@ public class ModuloDeadlockTests
                   </process>
                 </process-list>
                 <resource-list>
-                  <keylock objectname="CloudADM.dbo.VD_PEDIDOS" mode="X">
+                  <keylock objectname="BancoExemplo.dbo.VD_PEDIDOS" mode="X">
                     <owner-list>
                       <owner id="process2" mode="X" />
                     </owner-list>
@@ -173,7 +173,7 @@ public class ModuloDeadlockTests
               <blocking-process>
                 <process id="processB" spid="62" hostname="MAQ-FISCAL" loginname="app_fiscal" clientapp="Integrador">
                   <executionStack>
-                    <frame procname="CloudADM.dbo.PR_ATUALIZA_PEDIDO">UPDATE VD_PEDIDOS SET status = 2</frame>
+                    <frame procname="BancoExemplo.dbo.PR_ATUALIZA_PEDIDO">UPDATE VD_PEDIDOS SET status = 2</frame>
                   </executionStack>
                   <inputbuf />
                 </process>
