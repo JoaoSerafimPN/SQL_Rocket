@@ -511,7 +511,7 @@ public sealed class Modulo_PlanoExecucao
     /// <summary>
     /// Igual a <see cref="DescreverColumnReference"/>, mas para a "Output
     /// List" da dica (hover) do diagrama — inclui Banco e Schema além de
-    /// Tabela/Coluna (ex.: "VixenMundoaVapor.dbo.ft_nfcestadourl.ds_uf"),
+    /// Tabela/Coluna (ex.: "BancoExemplo.dbo.Pedido.ClienteId"),
     /// e usa o Alias no lugar da Tabela quando ela não existe (ex.: uma
     /// coluna calculada por um Compute Scalar, que não vem de tabela
     /// nenhuma).
